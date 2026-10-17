@@ -1072,17 +1072,20 @@ operands 4, 8 and 2. No confirmation, no second command.
 
 **How long it takes to show depends on whether the run has plate reads.** Between `RemoteRun` and
 the first poll that shows the run, `STATUS?` reports the plain idle (§7.8 step 0). Bracketed by the
-last idle poll and the first run poll, in the three runs on record:
+last idle poll and the first run poll, in the four runs on record:
 
 | run | last idle | first shown | so the run appeared |
 |---|---|---|---|
 | `usb-run` — `PLATEREAD`, CFX Manager | +9.33 s | +11.02 s | between 9.3 and 11.0 s |
 | S187 qPCR session — `PLATEREAD`, this app | +10.38 s | +11.88 s | between 10.4 and 11.9 s |
 | YouSeq RT session — thermal only, this app | +4.44 s | +5.94 s | between 4.4 and 5.9 s |
+| `heat-block.usblog` — thermal only, this app | +2.35 s | +3.86 s | between 2.4 and 3.9 s |
 
 So ~10.7 s for a run that writes a run folder — the firmware clears the previous run out of
-`CurrentRun` and copies the calibration set in first (§7.4) — and ~5.5 s for one that does not
-(§7.10). The 6.1 s of §7.8 step 0 was a thermal-only start.
+`CurrentRun` and copies the calibration set in first (§7.4) — and 2.4–5.9 s for one that does not
+(§7.10). The two thermal-only brackets do not overlap, so that window is not a constant: some
+starts are at least 0.6 s quicker than others, for a reason not established. The 6.1 s of §7.8 step
+0 was a thermal-only start.
 
 What follows the start is the lid: it heats while the block sits at ambient, and only then does the
 block ramp. A client that expects to see block temperature move immediately will think the run has
@@ -1099,6 +1102,11 @@ three let the block go at 94.8–95.2 °C:
 | `usb-run` | 19.6 °C | 94.8 °C | 169.3 s | 0.444 °C/s |
 | YouSeq RT session | 22.5 °C | 95.2 °C | 154.2 s | 0.469 °C/s |
 | S187 qPCR session | 37.7 °C | 94.8 °C | 124.5 s | 0.455 °C/s |
+| `heat-block.usblog` | 22.3 °C | 95.0 °C | 149.2 s | 0.490 °C/s |
+
+The rate is an average over a curve: the lid climbs fastest from cold. The `heat-block.usblog` lid
+read 22.3, 27.8, 37.7, 48.9 and 64.0 °C at 0, 3, 15, 31.5 and 60 s — 0.86 °C/s over its first half
+minute, 0.38 °C/s over its last.
 
 The S187 lid was still warm from a run that had ended 42 minutes before (it read 34–35 °C at idle,
 and jumped to 37.7 °C within the first poll of the heater coming on). So a run started right after
@@ -1349,6 +1357,9 @@ collects too early. Three observations bracket it:
 | +0.05 s | `STATUS?` still names the run, register 32 | YouSeq RT session |
 | +0.21 s | `STATUS?` still names the run, register 32 | S187 qPCR session |
 | +0.32 s | the listing has the final read, but **no `ended` and no `.alf`** | S187 qPCR session |
+| +0.41 s | `STATUS?` still names the run, register 32 | `heat-block.usblog` |
+| +0.49 s | `PCRunReport` lists the run's `.alf` — **before the release** | `heat-block.usblog` |
+| +1.96 s | `STATUS?` reports the empty idle | `heat-block.usblog` |
 | +2.75 s | `STATUS?` reports the empty idle, `"",BLOCK,OFF;0` | `usb-run` (CFX Manager) |
 | +6.4 s | the listing has `ended` and the `.alf` | `usb-run` |
 
@@ -1357,9 +1368,14 @@ neither `ended` nor the report — a finished run that reads as in progress for 
 never meets this: after its `CANCEL` it sends two `ERRORS?` and polls `STATUS?` until the run's
 name is gone (+2.75 s), and lists only after that. **So a client acknowledges, waits for
 `STATUS?` to stop naming the run, and only then lists** — `CfxDevice.releaseRun`, which
-`CfxSession.acknowledgeFinishedRun` uses. When exactly inside 0.32–2.75 s the files land is not
-observed; that the release is the moment to wait for is the reading every observation fits, and
-CFX Manager's order agrees.
+`CfxSession.acknowledgeFinishedRun` uses. The release itself falls between +0.41 and +1.96 s.
+**The report in `PCRunReport` does not wait for it**: the `heat-block.usblog` session (an older
+client, listing straight after its `CANCEL`) found the `.alf` there at +0.49 s with the run still
+named. Whether it was written at the `CANCEL` or already at the finish nobody has looked to see —
+no recording lists `PCRunReport` between the two. When `ended` and the run folder's copy land
+inside the release bracket is not observed either (a thermal-only run writes neither, §7.10); that
+the release is the moment to wait for is the reading every observation fits, and CFX Manager's
+order agrees.
 
 **The block and lid are left where the run left them**, cooling: a 95 °C run read 94.42 °C a
 second after its end, a 55 °C run 54.85 °C and then 53.72 °C three seconds later, a 60 °C run
@@ -1367,11 +1383,35 @@ second after its end, a 55 °C run 54.85 °C and then 53.72 °C three seconds la
 lid was back to 35.0 °C 42 minutes after a run ended — enough heat left to cut the next run's
 preheat by 45 s (§7.3).
 
+The `heat-block.usblog` session polled for an hour after its 95 °C finish, in a 19.8 °C room, and
+the whole fall is on record:
+
+| after the finish | 0 | 11 s | 35 s | 1 min | 2 min | 5 min | 10 min | 20 min | 42 min | 60 min |
+|---|---|---|---|---|---|---|---|---|---|---|
+| block, °C | 94.3 | 76.5 | 54.6 | 44.4 | 34.4 | 28.8 | 26.1 | 23.5 | 21.7 | 21.0 |
+| lid, °C | 104.8 | 101.9 | 97.5 | 93.7 | 85.8 | 69.9 | 56.0 | 43.6 | 34.0 | 29.0 |
+
+The block is driven down — about 2 °C/s at first — and sheds most of its heat in the first minute, then
+drifts the last few degrees over the hour; the lid just cools. Neither is one exponential: two
+fit each to within 1.9 °C throughout, the block 85 % with a 38 s time constant and 15 % with
+1 190 s, the lid 55 % with 280 s and 45 % with 2 550 s, both toward the room (the emulator's
+`BLOCK_COOLING`/`LID_COOLING`). The lid's 34.0 °C at 42 minutes agrees with the 35.0 °C above.
+
 **The first `IDLE` poll can still carry register 97** — see §3.2, field 7. Step `IDLE` with the
 run's name attached is the finished-and-held state whatever the register says.
 
 The report's name is `<yyyymmdd>_<hhmmss>_<serial>_<RUN NAME>.alf`, and because §7.1 emptied the
-directory it is the only entry. It is small (693 bytes here); **[`alf.md`](./alf.md) decodes it** —
+directory it is the only entry. **Its clock starts at `RemoteRun`**, not at the first step: the
+name's time and the header's start are the second `RemoteRun` was accepted, the first step's line
+is stamped about when the run appears in `STATUS?` — before the lid preheat — and the elapsed total
+runs from `RemoteRun` to the finish. Measured against the one report whose whole session is
+recorded, the `heat-block.usblog` run's own: header 15:16:22 for a `RemoteRun` at 15:16:21.9 (by
+the clock its `SetDateTime` had just set), step 1 at 15:16:24, step 2 at 15:28:58 — the preheat's
+end at 15:18:55 plus the 603 s first step — and 01:02:55 elapsed, preheat included. Every other
+report on hand agrees in shape: step 1 one second after the header on the thermal-only AGBLK1, and
+8–9 s after it on two qPCR runs (S187, RP validation), inside the ~10.7 s window a plate-read run
+takes to appear. So a duration read off the step stamps (`alf.md` §7.4) gives step 1 the preheat
+as well. It is small (693 bytes here); **[`alf.md`](./alf.md) decodes it** —
 a header summary line, the protocol as executed, an error summary, and one line per executed step
 with its setpoint, nominal hold and the wall-clock time that step began. The same `.alf` is also
 copied into `\Storage Card\CurrentRun`, so a client taking the whole folder gets it either way.

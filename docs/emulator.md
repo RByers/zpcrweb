@@ -107,24 +107,34 @@ in `STATUS?`. What follows:
 - A `Read0000N.Plateread` appears when its `PLATEREAD` step **ends**, not when it begins.
 - **The last read is not listable until the run is acknowledged** (§7.6). A finished protocol
   leaves `STATUS?` reporting `IDLE` with the run's name still attached — the instrument is
-  *holding* the run. `CANCEL` makes the final read appear at once, and **releases** the run
-  `RELEASE_MS` (1.5 s) later: only then do `ended` and the `.alf` appear and `STATUS?` drop the
-  name — measured to happen somewhere between 0.32 and 2.75 s after the `CANCEL`. A client that
-  lists the folder the moment `CANCEL` returns gets no `ended` and no report, here as on the
-  instrument (`CfxDevice.releaseRun` waits).
+  *holding* the run. `CANCEL` makes the final read and the `.alf` in `PCRunReport` appear at once,
+  and **releases** the run `RELEASE_MS` (1.5 s) later: only then do `ended` and the run folder's
+  copy of the report appear and `STATUS?` drop the name — measured to happen somewhere between 0.41
+  and 1.96 s after the `CANCEL`. A client that lists the run folder the moment `CANCEL` returns
+  gets no `ended` and no report, here as on the instrument (`CfxDevice.releaseRun` waits).
 - `CANCEL` therefore means two different things depending on when it arrives, and inside the
   start window — ~10.7 s for a run with plate reads, ~5.5 s for one without — it is answered
   `0000` and **ignored** (§7.8).
 - **The block and lid cool from where the run left them**, rather than snapping to ambient, and a
   run started while the lid is still warm has a shorter preheat — it lasts until the lid is within
-  10 °C of its setpoint. `temperatures` seeds where they sit before the first run.
+  10 °C of its setpoint. `temperatures` seeds where they sit before the first run. Each cools along
+  two exponentials, a fast share and a slow remainder (`schedule.ts`'s `BLOCK_COOLING`,
+  `LID_COOLING`): the block sheds 85 % of its excess with a 38 s time constant and the rest over
+  ~20 minutes, the lid 55 % over ~5 minutes and the rest over ~40 — a fit to an hour of polls after
+  a real finish, within 1.9 °C of every one (§10.1).
 - `PAUSE`/`RESUME` freeze and resume the run's clock.
 - **A thermal-only protocol writes no run folder at all** (§7.10). Its entire output is the `.alf`.
   That asymmetry is load-bearing: it is what `RunPlan.producesRunFile` exists for, and the app's
   report-only path had never been exercised before.
 
 `emulator/report.ts` writes the `.alf`, generated from the schedule that actually ran rather than
-copied from a recording — a report that described a different run would be worse than none.
+copied from a recording — a report that described a different run would be worse than none. Its
+clock is the instrument's: the header's start and the file name are the moment `RemoteRun` was
+accepted, step 1 is stamped as the run appears (before the preheat, so step 1's implied duration
+includes it), every later step at its own start, and the elapsed total runs from `RemoteRun` to the
+finish — measured on all three reports a recording can be held against (`usb.md` §7.6). Against
+the heat-block session's own report it is identical but for that clock and the uninterpreted fourth
+step column (`alf.md` §8) — 471 bytes each.
 
 **Every duration in the run is measured** (`schedule.ts`'s table, `usb.md` §3.2 and §7.3): the two
 start windows; the preheat, from the lid's temperature at 0.455 °C/s; each ramp from how far the
@@ -234,10 +244,11 @@ run goes on running and connecting again finds it mid-run.
 
 Three checks, in decreasing strength.
 
-### 10.1 Message-for-message against two real sessions
+### 10.1 Message-for-message against three real sessions
 
-Two committed `.zpcr`s carry a `usb-traffic.bin` of a complete session against CT019138 — connect
-→ author → start → watch → finish → pull, recorded by this app itself.
+Three committed recordings hold a complete session against CT019138 — connect → author → start →
+watch → finish → pull, recorded by this app itself: two `.zpcr`s carrying their session's
+`usb-traffic.bin`, and one bare `.usblog` (the same records with no archive around it).
 `packages/core/test/emulatorFidelity.test.ts` replays every host→device command of each, in order,
 at an emulator whose clock is advanced to the recording's own timestamps, and compares every answer
 with the instrument's. It is the only check in the suite with an outside witness.
@@ -246,8 +257,9 @@ with the instrument's. It is the only check in the suite with an outside witness
 |---|---|---|---|
 | `20260807-YouSeq_RT_-_S56.zpcr` | 5 390 | `METHOD BLOCK`, three `TEMP` steps, **no `PLATEREAD`** — an hour of reverse transcription, a heat-block run (`usb.md` §7.10) | the thermal path, and the whole file-transfer path: the 45 plate reads and `.alf` it pulls at the end are the *previous* qPCR run's, still in `CurrentRun` because a thermal-only run writes no folder |
 | `20261014-S187_S188_S189_cold_check.zpcr` | 7 801 | `METHOD CALC`, `GOTO 2,44` — a 45-cycle qPCR run | **a qPCR run executing**: the folder clear, 45 reads pulled as each step ended, field 2, every ramp and read, the finish and its release |
+| `heat-block.usblog` | 9 918 | the S56 protocol again, two months later, after a `SetDateTime` | **the run's own report**, pulled 0.49 s after the acknowledgement; the release, polled across; and **an hour of cool-down** — the session kept polling after the run, so the block's and lid's whole fall from 94 °C and 105 °C is on record |
 
-Neither witnesses a melt, a cancel or a pause.
+None witnesses a melt, a cancel or a pause.
 
 What is compared, per command:
 
@@ -255,15 +267,27 @@ What is compared, per command:
 |---|---|
 | reply shape | value + `;` + code, a bare code, or raw bytes — per command, against the instrument's |
 | result code | exactly. Every code in both sessions is `0000`, on both sides |
-| whole replies | the heat-block session: 213 of its 222 non-poll replies **byte for byte**, GUIDs and the terminator aside, including 82 whole-file transfers. The qPCR session: 161, including 36 whole files — every file the emulator is handed rather than makes (32 `.Dcal`s, the deposited plate and `zpcrweb.json`, the previous report, `ProtocolRunDefinition.txt`, `lastplatereadstatus`) |
+| whole replies | the heat-block session: 213 of its 222 non-poll replies **byte for byte**, GUIDs and the terminator aside, including 82 whole-file transfers. The qPCR session: 161, including 36 whole files — every file the emulator is handed rather than makes (32 `.Dcal`s, the deposited plate and `zpcrweb.json`, the previous report, `ProtocolRunDefinition.txt`, `lastplatereadstatus`). The cool-down session: 41 of 44, including the three files of the previous run it pulled at connect, and the size and listing of its own report |
+| the report | the cool-down session's `.alf`, parsed, field by field: header, protocol line, error line, step log and sentinel identical; the start within 2 s, step 1 stamped inside the start window, every later step's implied duration within 2 s, and the elapsed total longer by exactly the preheat difference below |
+| the cool-down | the cool-down session's 2 418 idle polls after the finish, block to block and lid to lid at the same time past each side's finish: within 2.84 °C and 1.70 °C (the bound is 4 and 3 — the fit's own worst case plus the 1.4 °C between this room and `AMBIENT_C`) |
 | `STATUS?` | 20 fields, and **which** of them are populated, per phase of the run — the values cannot match, so they are checked for plausible range and for an elapsed clock that only advances |
 | the run descriptor | exactly: field 6 is built from `RemoteRun`'s own operands, so both sides must spell it the same |
-| the sequence | the run's edges — idle → preheat → each step, with fields 2 and 3, in order → the finished-and-held state — as a *sequence*, never per poll. The qPCR session's 139 edges are identical, `1/1` through cycle 1 and `45/2` … `45/45` after |
+| the sequence | the run's edges — idle → preheat → each step, with fields 2 and 3, in order → the finished-and-held state (→ the empty idle, in the one session that polled past the release) — as a *sequence*, never per poll. All three are identical; the qPCR session's 139 edges run `1/1` through cycle 1 and `45/2` … `45/45` after |
 | the timing | the qPCR session's start window, preheat, and the median length of each kind of step against the emulator's schedule — within 1.5 s each, the whole protocol within 1.5 % (it is 1.1 % short) |
 
 The replay seeds what a recording's instrument held: `CurrentRun`'s listing, the previous run's
 report, and the block and lid where the recording had them — the lid where the preheat began,
-37.7 °C in the qPCR session, since a warm lid is what made that preheat 45 s short.
+37.7 °C in the qPCR session, since a warm lid is what made that preheat 45 s short. A bare
+`.usblog` has no archive to seed from, so its files are the ones the session itself `GETFILE`d,
+the first copy of each. The emulator's clock starts at the recording's first message, in the zone
+the session's `SetDateTime` gave the instrument, so the report it writes is stamped as the
+instrument's was wherever the test runs.
+
+**Two rewrites** of the host's side, both forced by replaying a transcript at a different
+instrument: the staging GUID `COMPUTEFILECRC` returns is mapped to the emulator's, and so is the
+run report's name once a listing has paired the two (`report-clock` below); and the acknowledging
+`CANCEL` is delivered at the emulator's own finish (`run-duration-model`), with everything after it
+shifted by the same amount.
 
 Every remaining difference is printed by the test rather than tolerated silently, and anything
 outside the recording's list fails the run naming the command. What they found, and what each one
@@ -276,7 +300,8 @@ means:
 | **Listing order** | both | a file deleted and written again keeps its place in the instrument's listing (and the staging GUID always lands last, in the slot the previous one freed — FAT directory-entry reuse, in all likelihood). The emulator's listing moves a rewritten file to the end, and writes a run's support files before the host's deposit where the instrument lists them after |
 | **Staging GUID lifetime** | both | the GUID copy `CRCSENDFILE` leaves behind is gone from the instrument's listing by the end of the run. The emulator keeps it until the next upload, so its listing is one name and 37 bytes longer |
 | **The at-target bit can fall back** | both | a poll reported *not* at target with the hold clock already running — an overshoot (once in 2 585 polls, 14 times in 3 744). The emulator's at-target bit never falls back once a step has arrived |
-| **Run duration** | heat block | this run's lid heated at 0.469 °C/s against the 0.455 the emulator takes for all three runs measured, so its preheat ran ~4.5 s longer than the instrument's — and the session's last `CANCEL`, sent 1.4 s after the real finish, arrived while the emulator's last hold still had 5 s to go. A `CANCEL` on a running run aborts it, so the emulator's run ends cancelled where the instrument's ended clean. Every edge before that is identical |
+| **Run duration** | both heat block | the emulator's preheat ran long — 6.9 s in the S56 session, whose lid heated at 0.469 °C/s against the emulator's 0.455; 14.2 s in the cool-down session, from a 22.3 °C lid whose first minute climbed at 0.86 °C/s (§11) — so its run finished that much later. Every step after the preheat is within 1 s of the instrument's. The sessions' acknowledging `CANCEL`s came 0.1–1.4 s after the real finish, which on the emulator is still the last hold: delivered as recorded it would be an abort. The replay sends it at the emulator's own finish instead, as a client watching the emulator would, and every later exchange that much later too |
+| **The report's clock** | cool-down | the report's name carries the second `RemoteRun` was accepted, and the instrument accepted it somewhere inside the command's 0.48 s round trip: `…_151622_…` against the emulator's `…_151621_…`. A name may differ in its time of day by up to 2 s and nothing else; the recorded name is then mapped to the emulator's, and the report's contents are compared on their own (above). Its bytes differ in the clock and in the fourth step column — `.52`/`.64` on the instrument, `.00` here, the column `alf.md` §8 says not to read |
 | **Stale replies at connect** | qPCR | the session's first five replies belong to the command before — a reply left in the pipe by the previous connection. `CfxDevice.identify` now turns one away (`usb.md` §3); these five are skipped, not compared |
 | **The deposit inside the start window** | qPCR | the session deposited its files before the run appeared, while the firmware was still clearing the folder (`usb.md` §7.4), which cost it its `.prcl.txt`. The client now waits for the run, so the replay sends the deposit there — and the instrument's half-cleared listings, its `0000` to a `DELFILE` the clear had not yet reached, and the `.prcl.txt` the emulator keeps, are the recording's timing rather than the emulator's |
 | **Synthetic plate reads** | qPCR | same size and shape as the instrument's, one curve per channel in every well (§7) — never the same bytes |
@@ -300,7 +325,13 @@ test:
   client's bug: it listed the folder 0.3 s after its `CANCEL` and filed the run without either
   (`usb.md` §7.6, "The release"; `CfxDevice.releaseRun`).
 
-**And the thing this check cannot do at all:** every result code in both recordings is `0000`.
+- *From the cool-down session:* the report's clock, which the emulator started after the preheat
+  — header, file name, step 1's stamp and the elapsed total all now start at `RemoteRun`, as on the
+  instrument; the report in `PCRunReport` appearing only at the release, where the instrument lists
+  it before (0.49 s after the `CANCEL`, with the run still named); and the cool-down, which was
+  one exponential per part and 25.7 °C out for the block a minute after the finish (§5).
+
+**And the thing this check cannot do at all:** every result code in all three recordings is `0000`.
 The instrument was never asked anything it refused, so the property Appendix A cares about most —
 that the emulator is never *more permissive* than the real thing — has no witness here. All this
 proves on that front is that the emulator invents no failure where the instrument succeeded.
@@ -409,13 +440,15 @@ to the emulator adds its entry here in the same commit, unless they have a recor
 | A mid-run disconnect and reconnect | the case that exposed §3's parked-read bug |
 | An upload that fails its CRC | nothing has ever observed a failed `GETFILECRC` |
 | `SetDateTime` with a malformed argument, or its effect on the stamps | the capture shows one well-formed send and its `True`; the emulator accepts anything and records it (`clockSettings`) without moving its own clock, whose files take their stamps from `startedAt` |
-| Any non-zero result code | see Appendix A — the failure code itself is invented, and §10.1's session never provoked one |
+| Any non-zero result code | see Appendix A — the failure code itself is invented, and none of §10.1's sessions provoked one |
 | **When the staging GUID disappears** | it is gone by the end of a run and present right after its upload; nothing observed the moment between (§10.1) |
-| **How fast the block cools after a finish** | three falls of under 3 s each (0.15–0.44 °C/s just after the end, `usb.md` §7.6); the emulator's `BLOCK_COOL_TAU_S` (150 s) is a fit to them, and nothing has watched a block for the minutes after. The lid's 1 300 s is one measurement over 42 minutes, and its first seconds fall faster than that |
-| **Exactly when the acknowledgement releases the run** | named at +0.05 and +0.21 s, no `ended` at +0.32 s, the empty idle by +2.75 s (`usb.md` §7.6); the emulator releases at 1.5 s, the middle of that bracket, and writes `ended` and the `.alf` in the same instant. Whether the files land with the release or a little after it is unobserved — a session that polls `STATUS?` and lists the folder every 100 ms after its `CANCEL` would settle it |
+| **Cooling from anything but a 95 °C finish** | the cool-down curves (§5) are one hour after one 95 °C finish with the lid at 105 °C, fitted toward that room's 19.8 °C. A finish at 60 °C, a lid that was off, or a run aborted mid-ramp all cool along the same two exponentials here, which nothing has checked; nor whether the block's fast share — the Peltier driving it down — still applies from a block only a few degrees above the room |
+| **Exactly when the acknowledgement releases the run** | named at +0.05, +0.21 and +0.41 s, no `ended` at +0.32 s, the empty idle by +1.96 s (`usb.md` §7.6); the emulator releases at 1.5 s, inside that bracket, and writes `ended` and the run folder's copy of the report in the same instant. Whether those land with the release or a little after it is unobserved — a session that polls `STATUS?` and lists the folder every 100 ms after a qPCR run's `CANCEL` would settle it |
+| **When the report reaches `PCRunReport`** | listed 0.49 s after the `CANCEL`, before the release (`usb.md` §7.6), so the emulator writes it *at* the `CANCEL`. Whether the instrument had written it already at the finish is unobserved — no recording lists `PCRunReport` between a finish and its acknowledgement |
+| **The thermal-only start window** | two brackets that do not overlap: 4.4–5.9 s (the S56 session) and 2.4–3.9 s (the cool-down session; `usb.md` §7.3). The emulator's 5.5 s fits the first only — so it is not a constant, and nothing on record says what moves it |
 | **The register-97 finish** | one finish in three reported `IDLE` with register 97 for a poll before the 32 (`usb.md` §3.2); another, polled 0.31 s after its end, did not. Not emulated. A recording that polls fast across a finish would show whether it is a timing window or something about the run |
 | **Field 2 after a loop, or in a second loop** | measured through one `GOTO` loop: `1` until the `GOTO` runs, the total after. The emulator puts it back to `1` once a loop is left and takes the next `GOTO`'s total for the next loop — a melt after an amplification would show whether either is right |
-| **The lid's first seconds of heating** | the S187 lid read 34.1 °C at the last idle poll and 37.7 °C at the first run poll, 1.5 s later — far faster than its 0.455 °C/s thereafter. The emulator heats it linearly from where it sits, so a run from a cold lid comes out a few seconds long (the heat-block session, §10.1). The fidelity replay seeds the lid at the preheat's own start instead |
+| **The shape of the lid's preheat** | the lid climbs fastest from cold: the S187 lid jumped 34.1 → 37.7 °C in its first 1.5 s, and the cool-down session's went 22.3 → 48.9 °C in its first 31.5 s (0.86 °C/s) and took 149.2 s to reach 95 °C, against 0.38 °C/s at the end (`usb.md` §7.3). The emulator heats it linearly at one rate from where it sits, so a run from a cold lid comes out long: 8–11 s in the cool-down session, ~7 s in S56 (§10.1, `run-duration-model`). Three cold-ish starts and one warm one are not enough to fit a curve whose start temperature matters; a fourth from a cold lid, and one from a lid at 60 °C, would be. The fidelity replay seeds the lid at the preheat's own start |
 | **When `Real-Time Data` and `Logs` gain their files** | both directories exist and hold a completed run's `.zpcr`/`.txt` and the instrument's logs (§4, measured); nothing shows the moment a finished run's `.zpcr` is written there, or whether an acknowledgement is what writes it. The emulator never writes either; they hold what `initialFiles` seeds |
 | **`PROCEED` during the lid preheat** | the emulator skips the first step before its clock has started; the instrument's answer is unobserved, and a no-op is as plausible |
 | **A one-step loop body, and nested loops** | `GOTO 1,3` straight back to the step before it counts its passes the way `protocol.md` §4 says it must (tested); a loop *inside* a loop restarts the inner count on paper but what the `.alf`'s repeat column and `STATUS?`'s cycle fields (2 and 3) do on hardware is unmeasured |
@@ -483,6 +516,14 @@ setpoint change; **`ProtocolRunDefinition.txt`'s CRLF**; `lastplatereadstatus` �
 after `GOTO 2,44`, byte for byte what the emulator writes, so its field meanings (step, pass, read
 count) are confirmed; and the acknowledgement's **release** lagging the `CANCEL`.
 
+§10.1's cool-down session is the first to keep polling after a run, and the first whose own report
+is compared: it measures **the block's and lid's cooling** over the hour after a finish (the
+two-exponential curves of §5, fitted to it); **the report's clock** — header, file name, step 1's
+stamp and the elapsed total all start at `RemoteRun`, the preheat inside step 1; that the report
+lands in `PCRunReport` **before the release**; and narrows the release to 0.41–1.96 s. The report
+the emulator writes for that run is the instrument's in every field but the clock and the fourth
+step column, and the same 471 bytes.
+
 ### Derived
 
 The `.alf`'s own content (generated from the schedule that ran); the run folder's marker files;
@@ -490,9 +531,10 @@ block and lid temperature *values* at each moment; elapsed and remaining seconds
 timestamps; `RunInfo.xml`'s `RunStartTime`, `DataFile` and `RunDefinition` (§7 — the shapes are
 the recording's, `DataFile`'s name sanitizing is a guess from one example). Also derived, from
 measurements that bracket rather than fix them: `RELEASE_MS`, the middle of the 0.32–2.75 s the
-release is known to fall in; `AT_TARGET_LAG_MS`, from how often a 1.5 s poll caught the lag; the
-two cooling time constants (§11); and one heating rate for the lid, where the three runs measured
-spread 0.444–0.469 °C/s.
+release is known to fall in (now 0.41–1.96 s, so still inside it); `AT_TARGET_LAG_MS`, from how
+often a 1.5 s poll caught the lag; the cooling curves applied to any finish but the one 95 °C finish
+they were fitted to (§11); and one heating rate for the lid, where the four runs measured spread
+0.444–0.490 °C/s and none of them is linear (§11).
 
 ### Invented — nothing observed
 

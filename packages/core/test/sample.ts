@@ -122,6 +122,14 @@ export const QPCR_S187_SAMPLE_PATH = resolve(
   "../../../samples/20261014-S187_S188_S189_cold_check.zpcr",
 );
 
+/**
+ * A bare USB traffic log (`.usblog`, no archive around it) of a second heat-block session on the
+ * same instrument, two months after {@link RT_S56_SAMPLE_PATH}'s: the same three-`TEMP` protocol run
+ * to completion, then an hour of idle polling while the block and lid cooled — the only recording
+ * of either cooling for longer than a few seconds.
+ */
+export const HEAT_BLOCK_USBLOG_SAMPLE_PATH = resolve(here, "../../../samples/heat-block.usblog");
+
 /** See {@link RT_S56_SAMPLE_PATH}. */
 export const RP_VALIDATION_SAMPLE_PATH = resolve(
   here,

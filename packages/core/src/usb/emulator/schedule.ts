@@ -38,7 +38,8 @@ export const AMBIENT_C = 18.4;
 
 /** `RemoteRun` is accepted, and for this long `STATUS?` still reports the empty idle — a `CANCEL`
  * inside the window is answered `0000` and ignored (`usb.md` §7.3, §7.8 step 0). Measured on a
- * run with no `PLATEREAD`: between 4.4 and 5.9 s. */
+ * run with no `PLATEREAD`: between 4.4 and 5.9 s — and on another, between 2.4 and 3.9 s, so it is
+ * not a constant (`emulator.md` §11); this fits the first. */
 export const START_WINDOW_MS = 5_500;
 /** The same window for a run that writes a run folder, which is nearly twice as long: the firmware
  * empties the previous run out of `CurrentRun` and copies the calibration set in before the run
@@ -60,25 +61,43 @@ export const RAMP_UP_C_PER_S = 3.1;
 export const RAMP_DOWN_C_PER_S = 2.35;
 
 /** After the acknowledging `CANCEL` the run stays named in `STATUS?` (register 32) for this long;
- * then `ended` and the `.alf` appear and the instrument reports the empty idle. Measured to lie
- * between 0.3 s — still named, the final read listed but no `ended` — and 2.75 s, by which CFX
- * Manager's next poll found the empty idle (`usb.md` §7.6). The middle of that bracket. */
+ * then `ended` and the run folder's `.alf` appear and the instrument reports the empty idle.
+ * Measured to lie between 0.41 s — still named — and 1.96 s, by which the next poll found the
+ * empty idle; and after 0.32 s, when a listing still had no `ended` (`usb.md` §7.6). Inside that
+ * bracket. */
 export const RELEASE_MS = 1_500;
 /** For this long after a step that changes the setpoint begins, the at-target bit still reads the
  * step before's — 14 of the 90 such step changes in one recorded run were polled inside it, at a
  * 1.5 s poll interval (`usb.md` §3.2, field 7 bit 0). */
 export const AT_TARGET_LAG_MS = 250;
-/** Once a run ends the block and lid fall back towards ambient — exponentially, with these time
- * constants. The lid's is measured: 105 °C at one run's end, 35.0 °C 42 minutes later at the next
- * connect. The block's is a fit to three falls of under 3 s each (0.15–0.44 °C/s just after a
- * finish), so take it as an order of magnitude (`usb.md` §7.6). */
-export const LID_COOL_TAU_S = 1_300;
-export const BLOCK_COOL_TAU_S = 150;
+/**
+ * How something cools once nothing drives it: two exponentials, a fast share and a slow remainder,
+ * both falling toward ambient. One exponential cannot do it — the block's Peltier and heat sink shed
+ * most of a finish's heat in the first minute and the rest over the hour after — and a single time
+ * constant fitted to either end misses the other by 10–25 °C.
+ */
+export interface CoolingCurve {
+  /** The fraction of the excess over ambient that falls with {@link fastTauS}. */
+  fastShare: number;
+  fastTauS: number;
+  slowTauS: number;
+}
 
-/** Newtonian cooling: where something at `fromC` is `elapsedMs` later, falling toward `ambientC`. */
-export function cooled(fromC: number, elapsedMs: number, tauS: number, ambientC = AMBIENT_C): number {
+/** The block after a finish, from 94.3 °C. Measured: a least-squares fit to the hour of idle polls
+ * after the cool-down session's 95 °C finish (`heat-block.usblog`, `emulator.md` §10.1) — within 1.9 °C of every one of
+ * them, where the single 150 s constant it replaces was 25.7 °C out a minute in (`usb.md` §7.6). */
+export const BLOCK_COOLING: CoolingCurve = { fastShare: 0.85, fastTauS: 38, slowTauS: 1_190 };
+/** The lid after a finish, from 104.8 °C — the same hour's fit, within 1.3 °C throughout, and 34.0 °C
+ * at 42 minutes against the 35.0 °C an earlier session's next connect found (`usb.md` §7.6). */
+export const LID_COOLING: CoolingCurve = { fastShare: 0.55, fastTauS: 280, slowTauS: 2_550 };
+
+/** Where something at `fromC` is `elapsedMs` later, falling toward `ambientC` along `curve`. */
+export function cooled(fromC: number, elapsedMs: number, curve: CoolingCurve, ambientC = AMBIENT_C): number {
   if (elapsedMs <= 0) return fromC;
-  return ambientC + (fromC - ambientC) * Math.exp(-elapsedMs / 1000 / tauS);
+  const s = elapsedMs / 1000;
+  const left =
+    curve.fastShare * Math.exp(-s / curve.fastTauS) + (1 - curve.fastShare) * Math.exp(-s / curve.slowTauS);
+  return ambientC + (fromC - ambientC) * left;
 }
 
 /**

@@ -403,22 +403,25 @@ describe("a run, start to collected", () => {
     // §7.7: the last read is not there yet — the acknowledgement is what releases it.
     expect(before.names.filter(isPlateReadName)).toEqual(["Read00001.Plateread"]);
     await device.acknowledgeRun();
-    // §7.6, measured: the final read is there at once, but the run is still named and neither
-    // `ended` nor the report has been written — collecting now files a run in progress for ever.
+    // §7.6, measured: the final read is there at once, and so is the report in `PCRunReport`, but
+    // the run is still named and neither `ended` nor the run folder's copy of the report has been
+    // written — collecting now files a run in progress for ever.
     const acknowledged = await device.listFiles(CURRENT_RUN);
     expect(acknowledged.names.filter(isPlateReadName)).toEqual([
       "Read00001.Plateread",
       "Read00002.Plateread",
     ]);
     expect(acknowledged.names).not.toContain("ended");
-    expect((await device.listFiles(RUN_REPORTS)).status).toBe("empty");
+    expect(acknowledged.names.some((n) => n.endsWith(".alf"))).toBe(false);
+    expect((await device.listFiles(RUN_REPORTS)).names).toHaveLength(1);
 
     // Released a moment later: the name is gone, the instrument is back to the empty idle, and
-    // `ended` and the report have appeared.
+    // `ended` and the run folder's report have appeared.
     const released = await pollUntil(device, (s) => s.runName === "");
     expect(released).toMatchObject({ runName: "", stepText: "IDLE" });
-    expect((await device.listFiles(CURRENT_RUN)).names).toContain("ended");
-    expect((await device.listFiles(RUN_REPORTS)).names).toHaveLength(1);
+    const collected = (await device.listFiles(CURRENT_RUN)).names;
+    expect(collected).toContain("ended");
+    expect(collected.some((n) => n.endsWith(".alf"))).toBe(true);
 
     // And what came back is a real plate read, with this run's cycle in its header.
     const read = await device.getFile(`${CURRENT_RUN}\\Read00002.Plateread`);

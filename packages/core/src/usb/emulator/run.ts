@@ -18,9 +18,10 @@
  * - **A finished run is not idle** (§7.6): step `IDLE`, cycle counters zero, the run's name still
  *   attached, status register `32`. The last read appears only after the acknowledging `CANCEL`.
  * - **The acknowledgement is not instant either** (§7.6): for {@link RELEASE_MS} after it the run
- *   stays named, and only then do `ended` and the `.alf` appear. A client that lists the folder
- *   the moment `CANCEL` returns files a run with no `ended` and no report — which is what the first
- *   recorded qPCR session did.
+ *   stays named, and only then do `ended` and the run folder's copy of the `.alf` appear. A client
+ *   that lists the folder the moment `CANCEL` returns files a run with no `ended` and no report —
+ *   which is what the first recorded qPCR session did. (`PCRunReport`'s copy is quicker: it is
+ *   there at the `CANCEL`.)
  * - **A protocol with no `PLATEREAD` writes no run folder at all** (§7.10) — not an empty one, no
  *   folder: the previous run's files sit there untouched from first command to last. That
  *   asymmetry is what `RunPlan.producesRunFile` exists for, and it is the case in which a client
@@ -36,8 +37,8 @@ import { dataFileName, emulatedRunIdentifier, runSupportFiles } from "./runInfo.
 import {
   AMBIENT_C,
   AT_TARGET_LAG_MS,
-  BLOCK_COOL_TAU_S,
-  LID_COOL_TAU_S,
+  BLOCK_COOLING,
+  LID_COOLING,
   LID_HEAT_C_PER_S,
   RELEASE_MS,
   START_WINDOW_MS,
@@ -249,12 +250,14 @@ export class EmulatedRun {
     return true;
   }
 
-  /** `CANCEL` on a finished run — the acknowledgement. The last read appears at once; the run is
-   * released, and the `ended` marker and the report written, {@link RELEASE_MS} later (`usb.md`
-   * §7.6). A second `CANCEL` meanwhile changes nothing. */
+  /** `CANCEL` on a finished run — the acknowledgement. The last read and the `.alf` in
+   * `PCRunReport` appear at once; the run is released, and the `ended` marker and the run folder's
+   * copy of the report written, {@link RELEASE_MS} later (`usb.md` §7.6). A second `CANCEL`
+   * meanwhile changes nothing. */
   acknowledge(nowMs: number): void {
     if (this.acknowledgedAtMs !== null) return;
     this.acknowledgedAtMs = nowMs;
+    this.depositReport();
     this.materialise(nowMs);
   }
 
@@ -268,7 +271,7 @@ export class EmulatedRun {
    * preheat rate until it reaches its setpoint. */
   private lidAt(nowMs: number): number {
     const target = this.request.lidOn ? this.request.lidTemperatureC : AMBIENT_C;
-    if (!this.request.lidOn) return cooled(this.start.lidC, nowMs - this.requestedAtMs, LID_COOL_TAU_S);
+    if (!this.request.lidOn) return cooled(this.start.lidC, nowMs - this.requestedAtMs, LID_COOLING);
     const climbed = this.start.lidC + (LID_HEAT_C_PER_S * Math.max(0, nowMs - this.visibleAtMs)) / 1000;
     return Math.min(target, Math.max(this.start.lidC, climbed));
   }
@@ -297,8 +300,8 @@ export class EmulatedRun {
     const end = this.finishedAtMs;
     const since = nowMs - end;
     return {
-      blockC: cooled(this.blockAt(this.endMs), since, BLOCK_COOL_TAU_S),
-      lidC: cooled(this.lidAt(end), since, LID_COOL_TAU_S),
+      blockC: cooled(this.blockAt(this.endMs), since, BLOCK_COOLING),
+      lidC: cooled(this.lidAt(end), since, LID_COOLING),
     };
   }
 
@@ -322,7 +325,7 @@ export class EmulatedRun {
    */
   materialise(nowMs: number): void {
     if (nowMs >= this.visibleAtMs && this.producesRunFile) this.materialiseRunFolder(nowMs);
-    // A thermal-only run is released the same way, and its report appears at the same moment.
+    // A thermal-only run is released the same way; it just has no folder to finish.
     if (!this.endDeposited && this.isReleased(nowMs)) {
       this.endDeposited = true;
       this.depositEndOfRun();
@@ -420,15 +423,24 @@ export class EmulatedRun {
     ].join(";");
   }
 
-  /** The `.alf`, the `ended` marker, and the report's copy inside the run folder — all of which
-   * appear only once the acknowledgement has released the run (`usb.md` §7.6, §7.8 step 6). */
-  private depositEndOfRun(): void {
+  /**
+   * The report as the instrument writes it for this run.
+   *
+   * **Its clock starts at `RemoteRun`, not at the first step.** Measured on all three reports a
+   * recording can be held against (`usb.md` §7.6): the header's start time and the filename are the
+   * moment `RemoteRun` was accepted, the first step's line is stamped about when the run appears
+   * in `STATUS?` — *before* the lid preheat — and the elapsed total runs from `RemoteRun` to the
+   * finish. So the first step's duration as the report implies it (`alf.md` §7.4) includes the
+   * preheat, and every later step's stamp is still its own start.
+   */
+  private endOfRunReport(): { name: string; bytes: Uint8Array } {
     const endRunMs = this.endMs;
-    const startedAt = this.dateAt(0);
+    const startedAt = this.requestedAt;
     const endedAt = this.dateAt(endRunMs);
+    const visibleAt = new Date(this.requestedAt.getTime() + this.startWindowMs);
     const executed = this.schedule.steps
       .filter((step) => step.endMs <= endRunMs)
-      .map((step) => ({ step, at: this.dateAt(step.startMs) }));
+      .map((step, i) => ({ step, at: i === 0 ? visibleAt : this.dateAt(step.startMs) }));
     const report = formatAlf(
       {
         ...this.identity,
@@ -443,12 +455,24 @@ export class EmulatedRun {
       startedAt,
       endedAt,
     );
-    const name = reportFileName(startedAt, this.identity.baseSerial, this.request.name);
-    this.fs.write(`${CFX_RUN_REPORT_DIR}\\${name}`, report);
-    if (this.producesRunFile) {
-      this.fs.write(`${CFX_CURRENT_RUN_DIR}\\${name}`, report);
-      this.fs.write(`${CFX_CURRENT_RUN_DIR}\\${RUN_ENDED_MARKER}`, new Uint8Array(0));
-    }
+    return { name: reportFileName(startedAt, this.identity.baseSerial, this.request.name), bytes: report };
+  }
+
+  /** The `.alf` in `PCRunReport` — there from the acknowledging `CANCEL` on, before the release:
+   * measured, listed 0.49 s after one while `STATUS?` still named the run (`usb.md` §7.6). */
+  private depositReport(): void {
+    const { name, bytes } = this.endOfRunReport();
+    this.fs.write(`${CFX_RUN_REPORT_DIR}\\${name}`, bytes);
+  }
+
+  /** The `ended` marker and the report's copy inside the run folder — which appear only once the
+   * acknowledgement has released the run (`usb.md` §7.6, §7.8 step 6): a listing 0.3 s after the
+   * `CANCEL` had neither. */
+  private depositEndOfRun(): void {
+    if (!this.producesRunFile) return;
+    const { name, bytes } = this.endOfRunReport();
+    this.fs.write(`${CFX_CURRENT_RUN_DIR}\\${name}`, bytes);
+    this.fs.write(`${CFX_CURRENT_RUN_DIR}\\${RUN_ENDED_MARKER}`, new Uint8Array(0));
   }
 
   // ---- what STATUS? reads -----------------------------------------------

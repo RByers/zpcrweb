@@ -3,22 +3,23 @@
  *
  * Every other emulator test proves the emulator is *self-consistent*: it answers the way we think
  * a CFX96 answers, to a client written from the same document. This one is the only check in the
- * suite with an outside witness. Two committed `.zpcr`s carry a `usb-traffic.bin` recorded by this
- * app itself against CT019138, each a whole session — connect → author → start → watch → finish →
- * pull — and the test replays every host→device command out of each, in order, at the emulator, on
- * a clock advanced to the recording's own timestamps, and compares what comes back with what the
- * instrument said.
+ * suite with an outside witness. Three committed recordings — two `.zpcr`s carrying their
+ * session's `usb-traffic.bin`, and one bare `.usblog` — were made by this app itself against
+ * CT019138, each a whole session — connect → author → start → watch → finish → pull — and the test
+ * replays every host→device command out of each, in order, at the emulator, on a clock advanced to
+ * the recording's own timestamps, and compares what comes back with what the instrument said.
  *
  * | recording | run | what only it witnesses |
  * |---|---|---|
  * | `20260807-YouSeq_RT_-_S56.zpcr` | `METHOD BLOCK`, three `TEMP` steps, no `PLATEREAD` — a heat-block run (`usb.md` §7.10) | the thermal path; the final pull of a *previous* qPCR run's folder |
  * | `20261014-S187_S188_S189_cold_check.zpcr` | `METHOD CALC`, `GOTO 2,44` — a 45-cycle qPCR run | a qPCR run executing: the folder clear, 45 plate reads pulled as they land, field 2, the ramps, the acknowledgement's release |
+ * | `heat-block.usblog` | the S56 protocol again, run to completion | the run's own report and its clock; the release, polled across; an hour of the block and lid cooling |
  *
  * **How far this reaches, stated before anything else.**
  *
  * - **No recorded traffic exists for a melt, a cancel, or a pause**, and nothing here says
  *   anything about them (`emulator.md` §11).
- * - **Every result code in both recordings is `0000`.** The instrument was never asked anything it
+ * - **Every result code in all three recordings is `0000`.** The instrument was never asked anything it
  *   refused, so the property `emulator.md` Appendix A cares about most — that the emulator is never
  *   *more permissive* than the instrument — is untestable from these files. All this can check is
  *   that the emulator does not invent a failure where the instrument succeeded.
@@ -39,6 +40,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
+  isUsbTrafficLog,
+  parseAlf,
   parseResponse,
   parseRunInfoRaw,
   parseUsbTrafficLog,
@@ -50,12 +53,14 @@ import {
   createCfxEmulator,
   manualClock,
   recordedRunData,
+  RELEASE_MS,
+  START_WINDOW_MS,
   START_WINDOW_PLATE_READ_MS,
   type CfxEmulator,
   type EmulatorReply,
   type ScheduledStep,
 } from "../src/emulator.js";
-import { QPCR_S187_SAMPLE_PATH, RT_S56_SAMPLE_PATH } from "./sample.js";
+import { HEAT_BLOCK_USBLOG_SAMPLE_PATH, QPCR_S187_SAMPLE_PATH, RT_S56_SAMPLE_PATH } from "./sample.js";
 
 const CURRENT_RUN = "\\Storage Card\\CurrentRun";
 const RUN_REPORTS = "\\Storage Card\\PCRunReport";
@@ -92,9 +97,17 @@ const DIVERGENCES = {
   // The instrument's at-target bit can fall back to 0 for a poll after the hold has begun; the
   // emulator's never does once a step has arrived.
   atTargetFlicker: "at-target-flicker",
-  // The heat-block run's preheat ran ~4.5 s shorter than one heating rate for all three runs
-  // predicts, which is enough to change what the session's last `CANCEL` means.
+  // The emulator's lid preheat runs longer than the instrument's from a cold lid (4.5–14 s; the
+  // lid's first seconds heat faster than its one linear rate), so its run finishes later. The
+  // session's acknowledging `CANCEL` came 0.1–1.4 s after the real finish, which on the emulator
+  // is still the last hold — an abort. The replay sends it at the emulator's own finish instead,
+  // and everything after it as long after that as it came after the CANCEL in the recording.
   runDurationModel: "run-duration-model",
+  // The run report's name carries the moment `RemoteRun` was accepted, to the second, and the
+  // instrument's moment is somewhere inside the command's round trip. A name may differ in its
+  // time of day by up to 2 s and nothing else; the recorded name is then mapped to the emulator's,
+  // as a staging GUID is, and the report's *contents* are checked field by field on their own.
+  reportClock: "report-clock",
   // The qPCR session's first five replies belong to the command before: a reply left in the pipe
   // by the previous connection, before `CfxDevice.identify` learned to turn one away (`usb.md` §3,
   // "A connection starts in step"). Skipped, not compared.
@@ -142,12 +155,28 @@ interface Recording {
   skipped: number;
   /** STATUS? fields of every poll, in order, with its time — the instrument's own clocks. */
   polls: { atMs: number; fields: string[] }[];
+  /** The wall-clock instant the recording's first message was sent. */
+  startedAt: Date;
+  /** The zone offset the session gave the instrument with `SetDateTime`, in minutes east of UTC,
+   * or null if it sent none. */
+  zoneOffsetMin: number | null;
+  /** The session's own run report, recorded name → the emulator's, once a listing has paired them
+   * (`report-clock`). Filled in by the replay. */
+  ownReports: Map<string, string>;
 }
 
+/**
+ * A recording is either a `.zpcr` carrying its session's `usb-traffic.bin`, or a bare `.usblog`.
+ * A bare log has no archive around it, so its "archive" is what the session itself pulled: every
+ * `GETFILE` reply, by file name. That is exactly the set of files the replay can need — a file the
+ * session never fetched is one the comparison never asks for.
+ */
 function loadRecording(path: string, inStepFrom?: (ex: Exchange) => boolean): Recording {
   const buf = readFileSync(path);
-  const archive = unzipArchive(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
-  const records = parseUsbTrafficLog(archive["usb-traffic.bin"]!).filter(
+  const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  const bare = isUsbTrafficLog(bytes);
+  const archive: ZpcrArchive = bare ? {} : unzipArchive(bytes);
+  const records = parseUsbTrafficLog(bare ? bytes : archive["usb-traffic.bin"]!).filter(
     (r): r is UsbTrafficMessage => r.kind === "message",
   );
   const t0 = records[0]!.at;
@@ -169,12 +198,19 @@ function loadRecording(path: string, inStepFrom?: (ex: Exchange) => boolean): Re
       reply,
     });
   }
+  if (bare) {
+    // The first copy of each: the seeding wants the file as it stood before the session's run.
+    for (const ex of all) if (ex.verb === "GETFILE") archive[fileOf(ex.command)] ??= ex.reply.payload;
+  }
   const from = inStepFrom ? all.findIndex(inStepFrom) : 0;
   const exchanges = all.slice(from);
   const polls = exchanges
     .filter((e) => e.verb === "STATUS?")
     .map((e) => ({ atMs: e.atMs, fields: parseResponse(e.reply.payload).fields }));
-  return { archive, exchanges, skipped: from, polls };
+  const setClock = all.find((e) => e.verb === "SetDateTime");
+  const zone = setClock && /,([+-])(\d\d):(\d\d)$/.exec(setClock.command);
+  const zoneOffsetMin = zone ? (zone[1] === "-" ? -1 : 1) * (Number(zone[2]) * 60 + Number(zone[3])) : null;
+  return { archive, exchanges, skipped: from, polls, startedAt: new Date(t0), zoneOffsetMin, ownReports: new Map() };
 }
 
 /** The listing a `LISTALLFILES` reply carries, GUIDs masked. */
@@ -267,6 +303,33 @@ const QPCR: RecordingSpec = {
   ]),
 };
 
+const COOLDOWN: RecordingSpec = {
+  label: "the heat-block session with its cool-down",
+  path: HEAT_BLOCK_USBLOG_SAMPLE_PATH,
+  initialNames(rec) {
+    // The connect-time listing: the previous run's (the qPCR session's) folder, never pulled again.
+    const first = rec.exchanges.find((e) => e.verb === "LISTALLFILES")!;
+    return parseResponse(first.reply.payload).value!.split(",");
+  },
+  initialReports(rec) {
+    // The previous run's report, pulled at connect and deleted before this run's upload (§7.4).
+    const fetched = rec.exchanges.find((e) => e.verb === "GETFILE" && e.command.includes("PCRunReport"))!;
+    return { [fileOf(fetched.command)]: fetched.reply.payload };
+  },
+  deferDeposit: false,
+  plateReads: false,
+  emulatorOnlyNames: {},
+  known: new Set([
+    DIVERGENCES.crlfTerminator,
+    DIVERGENCES.getfilePassthrough,
+    DIVERGENCES.instrumentValue,
+    DIVERGENCES.listingOrder,
+    DIVERGENCES.atTargetFlicker,
+    DIVERGENCES.runDurationModel,
+    DIVERGENCES.reportClock,
+  ]),
+};
+
 // ---- the emulator, seeded to look like that instrument ------------------------------------
 
 /**
@@ -285,8 +348,15 @@ function seededEmulator(spec: RecordingSpec, rec: Recording): CfxEmulator {
   }
   const idle = rec.polls[0]!.fields;
   const preheating = rec.polls.find((p) => (Number(p.fields[7]) & 0x08) !== 0)!.fields;
+  // The emulator stamps its files in this process's local time and does not move its clock for
+  // `SetDateTime` (§11). So its start is the recording's, shifted by the difference between the
+  // zone the session set and this machine's — which makes its local time the instrument's, and
+  // its report's name comparable, wherever the test runs.
+  const localOffsetMin = -rec.startedAt.getTimezoneOffset();
+  const zoneShiftMs = ((rec.zoneOffsetMin ?? localOffsetMin) - localOffsetMin) * 60_000;
   const emulator = createCfxEmulator({
     clock,
+    startedAt: new Date(rec.startedAt.getTime() + zoneShiftMs),
     initialRunFolder,
     data: spec.plateReads ? recordedRunData(rec.archive) : null,
     temperatures: { blockC: Number(idle[0]), lidC: Number(preheating[1]) },
@@ -399,10 +469,14 @@ interface Replay {
   schedule: ScheduledStep[];
   /** Simulated ms the emulated run's protocol started — after its start window and preheat. */
   protocolStartAtMs: number | null;
+  /** How far the replay's clock runs ahead of the recording's from the acknowledgement on — see
+   * `run-duration-model`. */
+  offsetMs: number;
 }
 
 /** `GETFILE`/`GETFILESIZE` of a file that should not be byte-identical, and why — or null. */
 function expectedFileDifference(spec: RecordingSpec, rec: Recording, file: string, mine: Uint8Array, theirs: Uint8Array): string | null {
+  if (rec.ownReports.has(file)) return DIVERGENCES.reportClock;
   if (spec === HEAT_BLOCK && spec.initialNames(rec).includes(file)) return DIVERGENCES.archiveCopyDiffers;
   if (/^Read\d{5}\.Plateread$/.test(file) && mine.length === theirs.length) return DIVERGENCES.syntheticPlateRead;
   if (file === "runlog.xml") return DIVERGENCES.runlogVerbatim;
@@ -450,6 +524,7 @@ function replay(spec: RecordingSpec): Replay {
     filesExact: 0,
     schedule: [],
     protocolStartAtMs: null,
+    offsetMs: 0,
   };
   const note = (kind: string, command: string, detail: string) => {
     if (out.divergences.length < 2000) out.divergences.push({ kind, command, detail });
@@ -464,7 +539,7 @@ function replay(spec: RecordingSpec): Replay {
   const compare = (ex: Exchange, inDeposit: boolean) => {
     out.counts.set(ex.verb, (out.counts.get(ex.verb) ?? 0) + 1);
     let line = ex.command;
-    for (const [recorded, mine] of guidMap) line = line.split(recorded).join(mine);
+    for (const [recorded, mine] of [...guidMap, ...rec.ownReports]) line = line.split(recorded).join(mine);
 
     const reply: EmulatorReply | null = emulator.instrument.handle(line, ex.payload);
     if (!reply) {
@@ -581,8 +656,26 @@ function replay(spec: RecordingSpec): Replay {
     }
   };
 
+  let lastRealPhase = "idle";
   for (const ex of rec.exchanges) {
-    const target = Math.max(0, ex.atMs);
+    if (ex.verb === "CANCEL" && lastRealPhase === "finished" && out.protocolStartAtMs !== null) {
+      // The acknowledgement (`run-duration-model`): the session sent it because it *saw* the
+      // finish, so it goes to the emulator at the emulator's finish — never into its last hold,
+      // where it would be an abort. Everything after shifts by the same amount, so the release
+      // and the cool-down keep their timing relative to the acknowledgement.
+      const emuFinish = out.protocolStartAtMs + out.schedule.at(-1)!.endMs;
+      // As long after the emulator's finish as the CANCEL came after the instrument's last poll
+      // that was still running — the most the real finish can have preceded it by.
+      const lastRunning = [...rec.polls].reverse().find((p) => p.atMs < ex.atMs && phaseOf(p.fields) !== "finished");
+      const sinceFinish = lastRunning ? ex.atMs - lastRunning.atMs : 0;
+      const shift = emuFinish + sinceFinish - (ex.atMs + out.offsetMs);
+      if (shift > 0) {
+        out.offsetMs += shift;
+        note(DIVERGENCES.runDurationModel, "CANCEL", `the emulator's run finished ${(shift / 1000).toFixed(2)} s after the instrument's; acknowledged at its own finish`);
+      }
+    }
+    if (ex.verb === "STATUS?") lastRealPhase = phaseOf(parseResponse(ex.reply.payload).fields);
+    const target = Math.max(0, ex.atMs + out.offsetMs);
     if (target > clock.now()) clock.advance(target - clock.now());
 
     if (spec.deferDeposit) {
@@ -602,18 +695,6 @@ function replay(spec: RecordingSpec): Replay {
 
   // Differences that belong to the session as a whole rather than to any one command, recorded
   // here so they appear in the same list as the rest.
-  const lastReal = out.real.samples.at(-1)?.fields ?? [];
-  const lastHeld = [...out.emu.samples].reverse().find((s) => s.phase === "hold")?.fields ?? [];
-  if (spec === HEAT_BLOCK && out.emu.edges.at(-1) !== out.real.edges.at(-1)) {
-    note(
-      DIVERGENCES.runDurationModel,
-      "STATUS?/CANCEL",
-      `the instrument had finished and was holding the run (elapsed ${lastReal[8]} s) when the ` +
-        `session's CANCEL arrived; the emulator was still on step ${lastHeld[5]} ` +
-        `(elapsed ${lastHeld[8]} s, ${lastHeld[10]} s left), so that CANCEL aborted its run ` +
-        `instead of acknowledging it`,
-    );
-  }
   for (const [phase, real] of out.real.populatedByPhase) {
     const mine = out.emu.populatedByPhase.get(phase);
     const missing = mine ? [...real].filter((i) => !mine.has(i)) : [];
@@ -636,6 +717,17 @@ function replay(spec: RecordingSpec): Replay {
 function fileOf(command: string): string {
   const m = /\\([^\\"]+)"?$/.exec(command.trim());
   return m ? m[1]! : "";
+}
+
+/** True for two `.alf` names (`<yyyymmdd>_<hhmmss>_<serial>_<NAME>.alf`) identical but for a time
+ * of day at most 2 s apart — `report-clock`, and nothing wider. */
+function sameReportBut2s(a: string, b: string): boolean {
+  const re = /^(\d{8})_(\d\d)(\d\d)(\d\d)(_.+\.alf)$/;
+  const x = re.exec(a);
+  const y = re.exec(b);
+  if (!x || !y || x[1] !== y[1] || x[5] !== y[5]) return false;
+  const secs = (m: RegExpExecArray) => Number(m[2]) * 3600 + Number(m[3]) * 60 + Number(m[4]);
+  return Math.abs(secs(x) - secs(y)) <= 2;
 }
 
 /**
@@ -662,6 +754,10 @@ function kindOfValueDifference(
     const them = namesOf(theirs);
     const extra = ours.filter((n) => !them.includes(n));
     const missing = them.filter((n) => !ours.includes(n));
+    if (missing.length === 1 && extra.length === 1 && sameReportBut2s(missing[0]!, extra[0]!)) {
+      rec.ownReports.set(missing[0]!, extra[0]!);
+      return DIVERGENCES.reportClock;
+    }
     if (missing.length > 0) return null;
     if (extra.length === 0) {
       return [...ours].sort().join() === [...them].sort().join() ? DIVERGENCES.listingOrder : null;
@@ -816,6 +912,8 @@ function sharedChecks(session: Replay) {
 
 const heatBlock = replay(HEAT_BLOCK);
 const qpcr = replay(QPCR);
+const cooldown = replay(COOLDOWN);
+
 
 describe("the emulator against the heat-block session", () => {
   sharedChecks(heatBlock);
@@ -833,17 +931,12 @@ describe("the emulator against the heat-block session", () => {
   it("passes through the same run edges in the same order", () => {
     // The values differ — a different clock ran — but the *sequence* a run follower keys on must
     // not: idle, the lid preheat, each step in protocol order, then a finished state the
-    // instrument holds until it is acknowledged (`usb.md` §7.6).
-    expect(heatBlock.emu.edges.length).toBe(heatBlock.real.edges.length);
-    expect(heatBlock.emu.edges.slice(0, -1)).toEqual(heatBlock.real.edges.slice(0, -1));
-    // The last one differs in a way worth stating rather than asserting around: this run's lid
-    // heated at 0.469 °C/s against the 0.455 the emulator takes for all three runs measured, so
-    // its preheat is ~4.5 s longer than this instrument's was — and the acknowledging `CANCEL` at
-    // the end of the recording, sent ~1.4 s after the real finish, arrived while the emulator's
-    // last hold was still going. A `CANCEL` on a running run aborts it (§7.8), which is why its
-    // finish carries the cancelled bit. Every edge before that is identical.
+    // instrument holds until it is acknowledged (`usb.md` §7.6). The acknowledgement goes to the
+    // emulator at its own finish (`run-duration-model`) — this run's lid heated at 0.469 °C/s
+    // against the emulator's 0.455, so its preheat ran ~7 s long — and is an acknowledgement
+    // there too, not an abort.
+    expect(heatBlock.emu.edges).toEqual(heatBlock.real.edges);
     expect(heatBlock.real.edges.at(-1)).toBe("finished 0/0 step=0 IDLE");
-    expect(heatBlock.emu.edges.at(-1)).toBe("finished-cancelled 0/0 step=0 IDLE");
   });
 
   it("runs each step for as long as the instrument did", () => {
@@ -935,3 +1028,118 @@ describe("the emulator against the qPCR session", () => {
   });
 });
 
+describe("the emulator against the heat-block session with its cool-down", () => {
+  sharedChecks(cooldown);
+
+  const exchange = (verb: string) => cooldown.rec.exchanges.find((e) => e.verb === verb)!;
+  const cancel = exchange("CANCEL");
+
+  it("answers the identity block and the file transfers byte for byte", () => {
+    // The connect-time pull of the previous run (`zpcrweb.json`, `RunInfo.xml`, its report) comes
+    // back exactly, served out of what the session itself fetched; and the end-of-run report is the
+    // instrument's size to the byte (471), its listing the same length. Pinned, as above.
+    expect(cooldown.exact).toBe(41);
+    expect(cooldown.filesExact).toBe(3);
+  });
+
+  it("passes through the same run edges in the same order, back to the empty idle", () => {
+    // The only recording that goes on polling after the acknowledgement, so the only one whose
+    // edges end on the release: finished and held, then the empty idle.
+    expect(cooldown.emu.edges).toEqual(cooldown.real.edges);
+    expect(cooldown.real.edges.slice(-2)).toEqual(["finished 0/0 step=0 IDLE", "idle 0/0 step=0 IDLE"]);
+  });
+
+  it("runs each step for as long as the instrument did, and only the preheat is long", () => {
+    const measured = measuredDurations(cooldown.rec.polls);
+    const steps = cooldown.schedule;
+    // 30 → 42: measured 2703.98 s, the same 12 °C ramp and 2700 s hold as the other heat-block run.
+    const real = median(measured.get("TEMP 30.0,600 → TEMP 42.0,2700")!);
+    expect(Math.abs((steps[1]!.endMs - steps[1]!.startMs) / 1000 - real)).toBeLessThan(1);
+    // The protocol as a whole — 3623.12 s on the instrument's own clock at its finish — within 2 s.
+    const realTotalS = Number(cooldown.rec.polls.find((p) => phaseOf(p.fields) === "finished")!.fields[8]);
+    expect(Math.abs(steps.at(-1)!.endMs / 1000 - realTotalS)).toBeLessThan(2);
+    // What made the emulator's run finish later is the preheat from a 22.3 °C lid, stated rather
+    // than asserted around: the emulator heats linearly at one rate and the lid's first minute is
+    // faster (`emulator.md` §11). Bounded, so a regression there still shows.
+    const shiftS = cooldown.offsetMs / 1000;
+    expect(shiftS).toBeGreaterThan(0);
+    expect(shiftS).toBeLessThan(16);
+  });
+
+  it("holds the run named after the acknowledgement, with the report already listed", () => {
+    // Recorded: still named 0.41 s after the `CANCEL`, the `.alf` listed at 0.49 s, the empty idle
+    // by 1.96 s (`usb.md` §7.6). The emulator's release falls inside that bracket, and its report
+    // is there from the `CANCEL` on — which is what let the listing pair the two names.
+    const after = cooldown.rec.polls.filter((p) => p.atMs > cancel.atMs);
+    const named = (p: { fields: string[] }) => p.fields[6] !== '"",BLOCK,OFF';
+    const lastNamed = after.filter(named).at(-1)!;
+    const released = after.find((p) => !named(p))!;
+    expect(lastNamed.atMs - cancel.atMs).toBeLessThan(RELEASE_MS);
+    expect(released.atMs - cancel.atMs).toBeGreaterThanOrEqual(RELEASE_MS);
+    const listed = cooldown.rec.exchanges.find((e) => e.verb === "LISTALLFILES" && e.atMs > cancel.atMs)!;
+    expect(listed.atMs - cancel.atMs).toBeLessThan(lastNamed.atMs - cancel.atMs + 500);
+    expect(namesOf(listed.reply.payload).some((n) => n.endsWith(".alf"))).toBe(true);
+    expect(cooldown.rec.ownReports.size).toBe(1);
+  });
+
+  it("writes the run report the instrument wrote, its clock started at RemoteRun", () => {
+    const [recordedName, emulatorName] = [...cooldown.rec.ownReports][0]!;
+    const fetched = cooldown.rec.exchanges.find((e) => e.verb === "GETFILE" && e.command.endsWith(recordedName))!;
+    const real = parseAlf(fetched.reply.payload);
+    const mine = parseAlf(cooldown.emulator.instrument.fs.read(`${RUN_REPORTS}\\${emulatorName}`)!);
+    expect(mine.problems).toEqual([]);
+    // Everything but the clock, verbatim.
+    const omitClock = ({ timeBegan, timeEnd, totalElapsed, totalElapsedSeconds, startedAt, ...rest }: typeof real.header) => rest;
+    expect(omitClock(mine.header)).toEqual(omitClock(real.header));
+    expect(mine.runDefinition).toBe(real.runDefinition);
+    expect(mine.errors).toEqual(real.errors);
+    expect(mine.completionPhrase).toBe(real.completionPhrase);
+    const shape = (r: typeof real) => r.steps.map((x) => [x.repeat, x.stepNumber, x.setpointText, x.holdSeconds]);
+    expect(shape(mine)).toEqual(shape(real));
+
+    // The clock. The header starts at `RemoteRun` on both, to the second.
+    const realStart = real.header.startedAt!.getTime();
+    const myStart = mine.header.startedAt!.getTime();
+    const remoteRunAt = cooldown.rec.startedAt.getTime() + exchange("RemoteRun").atMs;
+    expect(Math.abs(realStart - remoteRunAt)).toBeLessThanOrEqual(1_000);
+    expect(Math.abs(myStart - realStart)).toBeLessThanOrEqual(2_000);
+    // Step 1 is stamped as the run appears, before the preheat: 2 s in on the instrument, the start
+    // window on the emulator.
+    const stamp = (r: typeof real, i: number) => r.steps[i]!.startedAt!.getTime();
+    expect(stamp(real, 0) - realStart).toBeLessThan(START_WINDOW_MS);
+    expect(stamp(mine, 0) - myStart).toBeLessThanOrEqual(START_WINDOW_MS + 1_000);
+    // Every later step is stamped at its own start, so the gaps between stamps — the durations a
+    // reader takes from them (`alf.md` §7.4) — agree to within 2 s. Step 1's own gap carries the
+    // preheat, and so does the elapsed total, which runs from `RemoteRun` to the finish: the
+    // instrument's 01:02:55, the emulator's longer by its preheat and by nothing else.
+    for (let i = 1; i + 1 < real.steps.length; i++) {
+      const gap = (r: typeof real) => stamp(r, i + 1) - stamp(r, i);
+      expect(Math.abs(gap(mine) - gap(real))).toBeLessThanOrEqual(2_000);
+    }
+    expect(real.header.totalElapsedSeconds).toBe(3775);
+    const extraS = mine.header.totalElapsedSeconds! - real.header.totalElapsedSeconds!;
+    expect(Math.abs(extraS - cooldown.offsetMs / 1000)).toBeLessThanOrEqual(2);
+  });
+
+  it("cools the block and lid after the finish as the instrument did, for the whole hour", () => {
+    // Polls are index-aligned between the two sides, and from the first poll that shows the run
+    // finished each side is the same time past its own finish — the replay put the
+    // acknowledgement there. So the hour of idle polls compares block to block and lid to lid. The
+    // tolerance is the cooling fit's own worst case (1.9 °C block, 1.3 °C lid) plus the room: the
+    // instrument's sat at 19.8 °C, the emulator's ambient is 18.4 (`AMBIENT_C`).
+    const start = cooldown.real.samples.findIndex((x) => x.phase === "finished");
+    const worst = { block: 0, lid: 0 };
+    let n = 0;
+    for (let i = start; i < cooldown.real.samples.length; i++) {
+      const real = cooldown.real.samples[i]!.fields;
+      const mine = cooldown.emu.samples[i]!.fields;
+      worst.block = Math.max(worst.block, Math.abs(Number(mine[0]) - Number(real[0])));
+      worst.lid = Math.max(worst.lid, Math.abs(Number(mine[1]) - Number(real[1])));
+      n++;
+    }
+    console.log(`cool-down over ${n} polls: worst block ${worst.block.toFixed(2)} °C, lid ${worst.lid.toFixed(2)} °C`);
+    expect(n).toBeGreaterThan(2_000); // an hour, at a poll every 1.5 s
+    expect(worst.block).toBeLessThan(4);
+    expect(worst.lid).toBeLessThan(3);
+  });
+});
