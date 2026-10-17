@@ -16,7 +16,7 @@ byte offset below was checked against the raw pcapng bytes, not assumed; §9 col
 of claims that rest on a single observation rather than a cross-checked pattern.
 
 Further sources have since been added: this project's **own traffic logs**, of runs it started
-itself (a `.zpcr`'s `usb-traffic.bin` entry, written by the web app's Instrument view rather than
+itself (a `.zpcr`'s `usb-traffic.usblog` entry — `usb-traffic.bin` in the older samples — written by the web app's Instrument view rather than
 by USBPcap, so it is decoded messages rather than raw packets — `usb-traffic.md`). Two are cited
 below. **`usb-cancel`** is a run started and then aborted from the host; it is the only capture of
 a run that did not complete, and §7.8 is measured from it, including one correction to what that

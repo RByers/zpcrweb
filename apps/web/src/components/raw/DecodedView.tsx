@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import {
-  USB_TRAFFIC_LOG_NAME,
   isAlfName,
+  isUsbTrafficRecordsName,
   parseRunDefinition,
   parseRunInfoRaw,
   type Zpcr,
@@ -41,9 +41,10 @@ export function decodedKind(name: string): DecodedKind {
   if (/runlog\.xml$/i.test(name)) return "runlog";
   if (/ProtocolRunDefinition\.txt$/i.test(name)) return "protocol";
   if (isAlfName(name)) return "alf";
-  // The binary traffic log only: an older `.zpcr`'s plain-text `usb-traffic.log` has no records
-  // to decode, and reads as the text it is.
-  if (name.replace(/^.*[\\/]/, "").toLowerCase() === USB_TRAFFIC_LOG_NAME) return "usbtraffic";
+  // The binary traffic log only — `usb-traffic.usblog`, or the same records under an older file's
+  // `usb-traffic.bin`. An even older `.zpcr`'s plain-text `usb-traffic.log` has no records to
+  // decode, and reads as the text it is.
+  if (isUsbTrafficRecordsName(name)) return "usbtraffic";
   if (/\.xml$/i.test(name)) return "xml";
   return null;
 }

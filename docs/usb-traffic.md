@@ -1,4 +1,4 @@
-# `usb-traffic.bin` / `.usblog` — the recorded USB traffic log
+# `.usblog` — the recorded USB traffic log
 
 ## 1. What this is for
 
@@ -29,19 +29,22 @@ Implemented by `packages/core/src/usbTraffic.ts`, which is the format's only rea
 `UsbTrafficRecorder` appends, `parseUsbTrafficLog` reads back, `formatUsbTrafficLog` renders. Not
 reverse-engineered — this is our own format, so every rule below is *this library's own*.
 
-**Two names, one format.** Inside a run's `.zpcr` the log is the entry `usb-traffic.bin`. As a
-file of its own — every download (§4) — the same bytes are a **`.usblog`**, the extension the app
-opens as a file kind of its own (`fileKind.ts`'s `usblog`, Raw view only, §6). The archive entry
-keeps `.bin` because every `.zpcr` already written uses it; a standalone file gets an extension
-that says what it is, where `.bin` says nothing and nothing would offer to open it.
+**One name, inside an archive and out.** A run's `.zpcr` stores the log as the entry
+`usb-traffic.usblog` (`USB_TRAFFIC_LOG_NAME`), and every download (§4) saves the same bytes under
+the same name — a **`.usblog`**, the extension the app opens as a file kind of its own
+(`fileKind.ts`'s `usblog`, Raw view only, §6). So a log pulled out of a run is already a file the
+app opens, and one dropped back into a run's folder is already the entry.
 `samples/heat-block.usblog` is one: a whole session that drove a heat-block run (`METHOD BLOCK`,
 three `TEMP` holds, 1:02:55) to completion and then polled an idle instrument for another hour —
 19 836 records in 792 KB.
 
-> **Note:** `.zpcr` files written before this format carry a plain-text `usb-traffic.log` entry
-> instead. Both entry names are recognized (`isUsbTrafficName`) and the Raw files view reads
-> either; only `usb-traffic.bin` is ever written into an archive, and only the records are ever
-> downloaded, as a `.usblog` (§4).
+> **Note — older names, still read.** `.zpcr` files written before 2026-10 carry the same records
+> as `usb-traffic.bin` (`USB_TRAFFIC_LEGACY_LOG_NAME`) — a name that said nothing about what the
+> entry was — and files from before the binary format a plain-text `usb-traffic.log`. All three
+> are recognized (`isUsbTrafficName`; `isUsbTrafficRecordsName` for the two holding records;
+> `findUsbTrafficEntry` prefers the newest should a file hold more than one) and the Raw files view
+> reads each; only `usb-traffic.usblog` is ever written, and only the records are ever downloaded,
+> as a `.usblog` (§4). The committed `.zpcr` samples predate the rename and carry `.bin`.
 
 ## 2. What is stored, and what is derived
 
@@ -178,7 +181,7 @@ printing.
 §4's rendering answers "what crossed the wire". It doesn't answer what a person reading a log
 actually asks: which request did this reply answer, what do the twenty numbers of a `STATUS?` mean,
 did that upload arrive intact, what bytes is this file made of. The Raw files view's **Decoded**
-mode does, and it is where `usb-traffic.bin` opens — and where a standalone `.usblog` opens too,
+mode does, and it is where an archive's log opens — and where a standalone `.usblog` opens too,
 in the same component (`StandaloneRawView`). Implemented by
 `packages/core/src/usbTrafficDecode.ts` (`decodeUsbTrafficLog`); the app's
 `components/raw/DecodedUsbTraffic.tsx` only lays it out.

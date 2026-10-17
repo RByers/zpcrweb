@@ -9,7 +9,7 @@ hundred lines of it — had no automated coverage at all and were verified only 
 watching a real CT019138. Above them, the browser suite could open the Instrument view and assert
 that it looked right disconnected, and nothing more.
 
-The recordings in `samples/` do not close that gap. A `usb-traffic.bin` is a **transcript**: it can
+The recordings in `samples/` do not close that gap. A recorded `.usblog` is a **transcript**: it can
 be read back, but it cannot be *talked to*. A run has to be driven to be tested — the host asks a
 question, the instrument's answer depends on what it is doing at that moment, and the next question
 depends on the answer. So this is an instrument that answers: a stateful CFX96 that speaks the raw
@@ -432,7 +432,7 @@ to the emulator adds its entry here in the same commit, unless they have a recor
 
 | case | what would settle it |
 |---|---|
-| A melt run's traffic | a `.zpcr` with a `usb-traffic.bin` from a melt |
+| A melt run's traffic | a `.zpcr` with a `usb-traffic.usblog` from a melt |
 | Cancel **inside** the start window | a recorded session that cancels before the run shows — within ~5.5 s of `RemoteRun`, or ~10.7 s for a run with plate reads |
 | Cancel **outside** it, mid-`PLATEREAD` | `usb-cancel` covers the abort; the wait-for-the-read-to-end path is prose |
 | Pause / resume | implemented from `usb.md` §7.9's description alone |

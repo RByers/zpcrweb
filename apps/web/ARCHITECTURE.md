@@ -486,8 +486,8 @@ the catalog, in IndexedDB, renameable and deletable like any other.
 
 ## A USB traffic log on its own
 
-A `.usblog` is the app's own recording of a USB session (`usb-traffic.md`) — the same records a run's
-`.zpcr` carries as `usb-traffic.bin`, saved under the extension every log download now uses
+A `.usblog` is the app's own recording of a USB session (`usb-traffic.md`) — the same file a run's
+`.zpcr` carries as `usb-traffic.usblog` (older files: `usb-traffic.bin`), saved under the name every log download uses
 (`usbTrafficDownloadName`: the Instrument console's button, live or over a saved log, and the Raw
 files view's). `LoadedFile.kind === "usblog"`, `fileCategory` **`log`**: not the instrument's at
 all, and holding no run, plate or protocol, so `LOG_VIEWS` is `["raw"]` alone and opening one lands
@@ -1766,7 +1766,7 @@ supplies one.
   two protocol listings would be: the plot is the shape of the run, prettified to be read at a
   glance; the table is what each line literally says.
 
-- **`usb-traffic.bin`** → `DecodedUsbTraffic` (`components/raw/DecodedUsbTraffic.tsx`) — the
+- **`usb-traffic.usblog`** (or an older file's `usb-traffic.bin`) → `DecodedUsbTraffic` (`components/raw/DecodedUsbTraffic.tsx`) — the
   recorded USB traffic log, every item explained byte by byte; see "`RawFilesView`" below.
 - **other `.xml`** (e.g. `runlog.xml`) → the shared collapsible `XmlTreeFromString`
   (`lib/xmlTree.tsx` — see "Raw views" below).
@@ -1961,7 +1961,7 @@ bytes and the name (`RawFilesView.handleDownload`):
 | Mode | What it writes | Name |
 | --- | --- | --- |
 | Decoded | the rendered table flattened to CSV (`decodedToCsv`), or every well/channel of a `.Plateread` (`plateReadToCsv`) | `<entry base>.csv` |
-| Text | what the text pane holds — the decrypted `.pltd`/`.prcl` XML, the file's own text; **except `usb-traffic.bin`**, which saves its stored bytes from here too (below) | the entry's name, or `<base>.xml`/`.txt` where the text isn't the stored form |
+| Text | what the text pane holds — the decrypted `.pltd`/`.prcl` XML, the file's own text; **except the traffic log**, which saves its stored bytes from here too (below) | the entry's name, or `<base>.xml`/`.txt` where the text isn't the stored form |
 | Hex | the entry's stored bytes, verbatim (`downloadBytes`) | the archive entry's own name |
 
 Hex is the mode that gets a file *out* of a run unchanged: no re-encoding, no extension swap, and
@@ -1970,7 +1970,7 @@ whose "stored bytes" are the synthesized live ones (below), which is what the du
 too. `StandaloneRawView` has the same button, always saving the whole file — there is no archive to
 pick an entry out of. The Hex download is asserted end to end by `uitest`'s `rawHexDownloadChecks`.
 
-**`usb-traffic.bin`** — the wire log the Instrument view records for a run it drove itself (see
+**`usb-traffic.usblog`** (`usb-traffic.bin` in older files) — the wire log the Instrument view records for a run it drove itself (see
 "The Instrument view") — groups under **Metadata** and opens in **Decoded**
 (`components/raw/DecodedUsbTraffic.tsx`): one row per item of the file, the header and segment
 markers included so the rows account for every byte, each opening into its bytes field by field,
@@ -3364,7 +3364,7 @@ or before the lock takes — shows none of them; that the instrument is busy is 
 The same test gates the wide instrument panels: the instrument's file browser and the live traffic
 console render only while connected and when nothing is running or this is the running file, since
 otherwise both would be about some other run. In the console's place such a file shows **its own
-saved traffic log** (`usb-traffic.bin`, or an older file's `usb-traffic.log`), collapsed and titled
+saved traffic log** (`usb-traffic.usblog`, or an older file's `usb-traffic.bin` or `usb-traffic.log`), collapsed and titled
 as the run's saved log — the same `InstrumentConsole` with a `saved` slot, not a sibling component.
 
 Showing nothing costs nothing: connecting, status and every instrument button live in the rail and
@@ -3977,7 +3977,7 @@ The components, under `components/instrument/` (`instrumentParts.tsx` holds the 
   the same cut the Raw files view's rendering applies, so the console and a loaded-back log agree
   on where a payload stops. Only responses are cut; a request is a short command. The recording is
   untouched by any of it and keeps every byte — which is why **the download button writes the
-  recording, not the lines**: `CfxSession.trafficLogBytes()`, saved as `usb-traffic.bin`, the same
+  recording, not the lines**: `CfxSession.trafficLogBytes()`, saved as `usb-traffic.usblog`, the same
   file a run's `.zpcr` carries, with every byte of every transfer. The same button over a saved log
   (`saved` slot, below) writes that file's own entry verbatim. A text download used to exist and
   was a trap: it looked complete and had elided exactly the payloads worth having.

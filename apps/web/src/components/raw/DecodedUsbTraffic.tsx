@@ -36,7 +36,8 @@ function rowClass(item: UsbTrafficItem): string {
 }
 
 /**
- * The Decoded view of a `usb-traffic.bin` — the USB traffic log the Instrument view records.
+ * The Decoded view of a `.usblog` (or an older archive's `usb-traffic.bin`) — the USB traffic log
+ * the Instrument view records.
  *
  * The Text view prints one line per message; this one explains them. Every item of the file is a
  * row, the 8-byte header and segment markers included, so the rows account for every byte; opening

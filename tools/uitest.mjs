@@ -45,7 +45,8 @@ const PLTD = join(REPO, "samples/QuickPlate_96 wells_All Channels.pltd");
 const BIOMEME = join(REPO, "samples/biomeme-2024-01-17.bmrun");
 const BIOMEME_MELT = join(REPO, "samples/biomeme-2025-10-15-melt.bmrun");
 const MELT_ZPCR = join(REPO, "samples/20230829_135443_CT019138_SINGLE_STEP_.zpcr");
-/** The one sample carrying a `usb-traffic.bin` — the session that drove that run. */
+/** A sample carrying the session that drove its run — under `usb-traffic.bin`, the name an
+ * archive's log had before `usb-traffic.usblog` (see {@link RENAMED_LOG_ZPCR}). */
 const TRAFFIC_ZPCR = join(REPO, "samples/20260807-YouSeq_RT_-_S56.zpcr");
 /** A traffic log on its own, as the app downloads one: a whole heat-block session. */
 const USBLOG = join(REPO, "samples/heat-block.usblog");
@@ -102,6 +103,21 @@ async function makeInProgressRun() {
   delete files["ended"];
   mkdirSync(dirname(IN_PROGRESS_ZPCR), { recursive: true });
   writeFileSync(IN_PROGRESS_ZPCR, Buffer.from(zipArchive(files)));
+}
+
+/** {@link TRAFFIC_ZPCR} with its log under the name the app writes today, `usb-traffic.usblog` —
+ * the bytes unchanged. Built rather than committed, like {@link SHORT_ZPCR}: the committed sample
+ * keeps the older `usb-traffic.bin`, so the traffic-log checks run once against each name. */
+const RENAMED_LOG_ZPCR = join(REPO, "tools/.uishot/dupe/20260807-YouSeq_RT_usblog.zpcr");
+
+/** Write {@link RENAMED_LOG_ZPCR}. */
+async function makeRenamedLogRun() {
+  const { unzipArchive, zipArchive } = await import("../packages/core/dist/index.js");
+  const files = unzipArchive(new Uint8Array(readFileSync(TRAFFIC_ZPCR)));
+  files["usb-traffic.usblog"] = files["usb-traffic.bin"];
+  delete files["usb-traffic.bin"];
+  mkdirSync(dirname(RENAMED_LOG_ZPCR), { recursive: true });
+  writeFileSync(RENAMED_LOG_ZPCR, Buffer.from(zipArchive(files)));
 }
 
 /** Write {@link SHORT_ZPCR} by deleting plate reads from a committed sample's own files. */
@@ -498,7 +514,7 @@ async function reportFileChecks(chrome, origin) {
  *
  * The sample is a real session: a heat-block run (`METHOD BLOCK`, three `TEMP` holds) driven to
  * completion, then an hour of idle polling. A log is not a run, plate, protocol or report, so the
- * Raw tab is all it has, and that tab has to be the same reading of it a run's `usb-traffic.bin`
+ * Raw tab is all it has, and that tab has to be the same reading of it a run's `usb-traffic.usblog`
  * gets: Decoded first (every item, checked against core's own decode of the file), the
  * one-line-per-message Text, and a download that hands back the very bytes that were loaded.
  */
@@ -2758,18 +2774,23 @@ async function rawHexDownloadChecks(chrome, origin) {
  * poll filter really removes the polls, and that a reply opens into its explanation and leads back
  * to the request it answers. The expected counts come from core's own decode of the archive, read
  * here rather than in the browser, so the check can't merely agree with itself.
+ *
+ * Run once per name an archive stores a log under — `path` is a `.zpcr` carrying it as
+ * `usb-traffic.usblog` (what the app writes) or `usb-traffic.bin` (what older files carry).
  */
-async function usbTrafficViewChecks(chrome, origin) {
-  console.log("\nUSB traffic log, decoded");
+async function usbTrafficViewChecks(chrome, origin, path) {
+  const { unzipArchive, decodeUsbTrafficLog, findUsbTrafficEntry } = await import(
+    "../packages/core/dist/index.js"
+  );
+  const files = unzipArchive(new Uint8Array(readFileSync(path)));
+  const entry = findUsbTrafficEntry(Object.keys(files));
+  console.log(`\nUSB traffic log, decoded (${entry})`);
   const cdp = await openPage(chrome.base, origin);
   await emptyReload(cdp, origin);
-  await loadFile(cdp, TRAFFIC_ZPCR);
+  await loadFile(cdp, path);
   await cdp.eval(`window.location.hash = "view=raw", undefined`);
   await tabBecomes(cdp, "Raw");
 
-  const { unzipArchive, decodeUsbTrafficLog } = await import("../packages/core/dist/index.js");
-  const files = unzipArchive(new Uint8Array(readFileSync(TRAFFIC_ZPCR)));
-  const entry = Object.keys(files).find((n) => /usb-traffic\.bin$/i.test(n));
   const want = decodeUsbTrafficLog(files[entry]);
 
   /** Click whatever `sel` finds, once it exists — a selector, not a label like `clickButton`. */
@@ -8522,7 +8543,9 @@ async function main() {
     await passwordChecks(chrome, origin, pw);
     await xmlViewChecks(chrome, origin, pw);
     await rawHexDownloadChecks(chrome, origin);
-    await usbTrafficViewChecks(chrome, origin);
+    await usbTrafficViewChecks(chrome, origin, TRAFFIC_ZPCR);
+    await makeRenamedLogRun();
+    await usbTrafficViewChecks(chrome, origin, RENAMED_LOG_ZPCR);
     await alfViewChecks(chrome, origin);
     await thermalProfileChecks(chrome, origin);
     await instrumentRunChecks(chrome, origin);

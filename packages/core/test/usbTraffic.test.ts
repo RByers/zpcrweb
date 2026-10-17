@@ -15,6 +15,9 @@ import {
   isUsbTrafficLog,
   isUsbTrafficName,
   isUsbLogFileName,
+  isUsbTrafficRecordsName,
+  findUsbTrafficEntry,
+  USB_TRAFFIC_LOG_NAME,
   parseUsbTrafficLog,
   usbTrafficDownloadName,
   USB_TRAFFIC_DOWNLOAD_NAME,
@@ -228,16 +231,32 @@ describe("usb traffic log — round trip", () => {
     expect(hexRun).toHaveLength(USB_PREVIEW_UNITS);
   });
 
-  it("knows both names a log is stored under", () => {
-    expect(isUsbTrafficName("usb-traffic.bin")).toBe(true);
+  it("writes a log as usb-traffic.usblog, and reads every name one was ever stored under", () => {
+    expect(USB_TRAFFIC_LOG_NAME).toBe("usb-traffic.usblog");
+    expect(isUsbTrafficName("usb-traffic.usblog")).toBe(true);
+    expect(isUsbTrafficName("usb-traffic.bin")).toBe(true); // the same records, older `.zpcr` files
     expect(isUsbTrafficName("usb-traffic.log")).toBe(true); // pre-binary `.zpcr` files
     expect(isUsbTrafficName("runlog.xml")).toBe(false);
+    // Only the two record names have records to decode.
+    expect(isUsbTrafficRecordsName("usb-traffic.usblog")).toBe(true);
+    expect(isUsbTrafficRecordsName("USB-TRAFFIC.BIN")).toBe(true);
+    expect(isUsbTrafficRecordsName("usb-traffic.log")).toBe(false);
   });
 
-  // Inside a `.zpcr` the records are `usb-traffic.bin`; as a file of their own they are a
-  // `.usblog`, which is the name the app opens as a log.
+  it("finds an archive's log, preferring the current name", () => {
+    expect(findUsbTrafficEntry(["RunInfo.xml", "usb-traffic.bin"])).toBe("usb-traffic.bin");
+    expect(findUsbTrafficEntry(["usb-traffic.log", "usb-traffic.bin", "usb-traffic.usblog"])).toBe(
+      "usb-traffic.usblog",
+    );
+    expect(findUsbTrafficEntry(["usb-traffic.log", "usb-traffic.bin"])).toBe("usb-traffic.bin");
+    expect(findUsbTrafficEntry(["RunInfo.xml"])).toBeUndefined();
+  });
+
+  // The download name is the archive name: a log pulled out of a run is already the file the app
+  // opens as a log.
   it("downloads a log as a .usblog, whatever it was stored as", () => {
-    expect(USB_TRAFFIC_DOWNLOAD_NAME).toBe("usb-traffic.usblog");
+    expect(USB_TRAFFIC_DOWNLOAD_NAME).toBe(USB_TRAFFIC_LOG_NAME);
+    expect(usbTrafficDownloadName("usb-traffic.usblog")).toBe("usb-traffic.usblog");
     expect(usbTrafficDownloadName("usb-traffic.bin")).toBe("usb-traffic.usblog");
     expect(usbTrafficDownloadName("run/usb-traffic.bin")).toBe("usb-traffic.usblog");
     expect(usbTrafficDownloadName("heat-block.usblog")).toBe("heat-block.usblog");

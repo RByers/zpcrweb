@@ -27,9 +27,24 @@
  * back, {@link formatUsbTrafficLog} renders.
  */
 
+/** The extension a traffic log carries, inside a `.zpcr` and out of one — the name every log is
+ * written and downloaded under, and what the app opens as a log on its own (`fileKind.ts`'s
+ * `usblog`). */
+export const USB_TRAFFIC_EXTENSION = ".usblog";
+
 /** The name a recorded log is stored under inside a run's `.zpcr` — binary records, per this
- * file's format. */
-export const USB_TRAFFIC_LOG_NAME = "usb-traffic.bin";
+ * file's format — and the name a downloaded one is saved as. One name in both places, so a log
+ * pulled out of a run is already the file the app opens. */
+export const USB_TRAFFIC_LOG_NAME = "usb-traffic" + USB_TRAFFIC_EXTENSION;
+
+/** The download name — the same as the archive entry's ({@link USB_TRAFFIC_LOG_NAME}). */
+export const USB_TRAFFIC_DOWNLOAD_NAME = USB_TRAFFIC_LOG_NAME;
+
+/** The name the same binary records were stored under in `.zpcr` files written before
+ * {@link USB_TRAFFIC_LOG_NAME} — read exactly as that entry is, never written any more. A `.bin`
+ * said nothing about what the entry was, and a log downloaded under it was a file nothing offered
+ * to open. */
+export const USB_TRAFFIC_LEGACY_LOG_NAME = "usb-traffic.bin";
 
 /** The plain-text entry `.zpcr` files written before the binary format carry, and still read as
  * text. Never written any more, and not a download name either: every download of a log is the
@@ -37,24 +52,13 @@ export const USB_TRAFFIC_LOG_NAME = "usb-traffic.bin";
  * rather than keeping it ({@link usbTrafficPreview}). */
 export const USB_TRAFFIC_TEXT_NAME = "usb-traffic.log";
 
-/** The extension a traffic log carries as a file of its own — what every download is saved as,
- * and what the app opens as a log (`fileKind.ts`'s `usblog`). The bytes are the same records as
- * {@link USB_TRAFFIC_LOG_NAME}; only the name differs. Inside a `.zpcr` the entry stays
- * `usb-traffic.bin`, which every archive already written depends on; outside one, `.bin` says
- * nothing about what a file is, so a downloaded log would be a file nothing offers to open. */
-export const USB_TRAFFIC_EXTENSION = ".usblog";
-
-/** The name a downloaded log is saved under: {@link USB_TRAFFIC_LOG_NAME}'s stem with
- * {@link USB_TRAFFIC_EXTENSION}. */
-export const USB_TRAFFIC_DOWNLOAD_NAME = "usb-traffic" + USB_TRAFFIC_EXTENSION;
-
 /** True for a standalone log's file name — one ending in {@link USB_TRAFFIC_EXTENSION}. */
 export function isUsbLogFileName(name: string): boolean {
   return name.toLowerCase().endsWith(USB_TRAFFIC_EXTENSION);
 }
 
 /** The name to save a binary log under: a `.usblog` stays as it is, and any other name (an
- * archive's `usb-traffic.bin` entry, typically) keeps its stem and takes the `.usblog`
+ * older archive's `usb-traffic.bin` entry, typically) keeps its stem and takes the `.usblog`
  * extension. */
 export function usbTrafficDownloadName(name: string): string {
   const base = name.replace(/^.*[\\/]/, "");
@@ -462,18 +466,41 @@ function* readItems(bytes: Uint8Array, start: number): Generator<UsbTrafficRecor
   }
 }
 
-/** True when `bytes` opens with this format's magic — what tells a `usb-traffic.bin` entry from
- * the plain-text `usb-traffic.log` older `.zpcr` files carry. */
+/** True when `bytes` opens with this format's magic — what tells a binary log from the plain-text
+ * `usb-traffic.log` older `.zpcr` files carry. */
 export function isUsbTrafficLog(bytes: Uint8Array): boolean {
   if (bytes.length < USB_TRAFFIC_MAGIC.length) return false;
   return USB_TRAFFIC_MAGIC.every((b, i) => bytes[i] === b);
 }
 
-/** True for either name a traffic log is stored under — the binary entry, or the plain-text one
- * written before the binary format existed. */
+/** The names a log is stored under in an archive, most current first — what
+ * {@link findUsbTrafficEntry} prefers in that order. */
+const USB_TRAFFIC_NAMES = [USB_TRAFFIC_LOG_NAME, USB_TRAFFIC_LEGACY_LOG_NAME, USB_TRAFFIC_TEXT_NAME];
+
+const baseName = (name: string) => name.replace(/^.*[\\/]/, "").toLowerCase();
+
+/** True for any name a traffic log is stored under in an archive — {@link USB_TRAFFIC_LOG_NAME},
+ * the `usb-traffic.bin` older files carry the same records under, or the plain-text
+ * `usb-traffic.log` written before the binary format existed. */
 export function isUsbTrafficName(name: string): boolean {
-  const base = name.replace(/^.*[\\/]/, "").toLowerCase();
-  return base === USB_TRAFFIC_LOG_NAME || base === USB_TRAFFIC_TEXT_NAME;
+  return USB_TRAFFIC_NAMES.includes(baseName(name));
+}
+
+/** True for an archive entry holding the binary records (current or legacy name) rather than the
+ * plain-text log — the ones the decoded view explains. */
+export function isUsbTrafficRecordsName(name: string): boolean {
+  const base = baseName(name);
+  return base === USB_TRAFFIC_LOG_NAME || base === USB_TRAFFIC_LEGACY_LOG_NAME;
+}
+
+/** The archive's traffic log entry, or undefined. Should a file somehow hold more than one, the
+ * current name wins over the legacy binary one, and either over the plain text. */
+export function findUsbTrafficEntry(names: readonly string[]): string | undefined {
+  for (const want of USB_TRAFFIC_NAMES) {
+    const hit = names.find((n) => baseName(n) === want);
+    if (hit) return hit;
+  }
+  return undefined;
 }
 
 /** Decode a whole log. Throws on a bad magic or a truncated item — a log is written in one piece

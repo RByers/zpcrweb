@@ -471,7 +471,8 @@ the one rule that isn't "do I have this name?": a plate is never fetched into an
 already carries one, because a plate's entry name is not fixed and the folder's copy is the one the
 app deposited there.
 
-One entry in such an archive did not come off the instrument: `usb-traffic.bin`, the log of the
+One entry in such an archive did not come off the instrument: `usb-traffic.usblog` (`usb-traffic.bin`
+in files written before 2026-10, still read — `isUsbTrafficName`), the log of the
 conversation that produced the run (`usbTraffic.ts`, [`usb-traffic.md`](./docs/usb-traffic.md)). It is
 stored as binary records rather than the text it renders to — an hour of the status poll is 237 KB
 of records against 1.3 MB of text, and ~1 KB against ~41 KB once the ZIP has deflated either — which
@@ -484,7 +485,7 @@ arrive rather than from stored records, stops a payload in the same place. Besid
 mode: every byte attributed to its item and field, each reply paired with the request it answers
 the way `CfxDevice` pairs them, and each payload read with the client's own parsers (`STATUS?`'s
 fields, download sizes and upload checksums checked) — [`usb-traffic.md`](./docs/usb-traffic.md)
-§6. Every download of a log is the records under a `.usblog` name rather than the entry's `.bin`
+§6. A download of a log is the same records under the same `.usblog` name
 (`usbTrafficDownloadName`), and `.usblog` is a file kind of its own (`fileKind.ts`, category `log`),
 so a downloaded log opens straight back into the app.
 

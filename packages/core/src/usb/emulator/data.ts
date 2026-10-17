@@ -58,7 +58,7 @@ export interface EmulatorRunData {
 
 /** Entries the emulator takes from a recording as-is — everything else in a run folder is either
  * this run's (the reads, the markers, the report) or a host deposit that isn't the instrument's
- * to reproduce (`zpcrweb.json`, the `.plt.csv`, `usb-traffic.bin`). */
+ * to reproduce (`zpcrweb.json`, the `.plt.csv`, `usb-traffic.usblog`). */
 function isSupportFile(name: string): boolean {
   return /\.Dcal$/i.test(name) || name === "RunInfo.xml" || name === "runlog.xml";
 }

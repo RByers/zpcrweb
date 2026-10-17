@@ -436,7 +436,7 @@ export class CfxSession {
   }
 
   /**
-   * The whole session's log as stored — the `usb-traffic.bin` records, every byte of every
+   * The whole session's log as stored — the `usb-traffic.usblog` records, every byte of every
    * message — for a download button. Always available, since recording is unconditional, and
    * independent of the "save log" switch, which decides only what a run's `.zpcr` keeps.
    *

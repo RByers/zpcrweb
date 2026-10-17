@@ -1,5 +1,5 @@
 /**
- * The USB traffic log, explained — every byte of a `usb-traffic.bin` attributed to the field it
+ * The USB traffic log, explained — every byte of a `.usblog` attributed to the field it
  * belongs to, and every message read as the instrument protocol it carries.
  *
  * **The problem.** {@link parseUsbTrafficLog} answers "what crossed the wire", and
@@ -1088,7 +1088,7 @@ function annotate(items: UsbTrafficItem[]): void {
 }
 
 /**
- * Decode a `usb-traffic.bin` for display: every item with its byte layout and its meaning.
+ * Decode a `.usblog` (or an older archive's `usb-traffic.bin`) for display: every item with its byte layout and its meaning.
  *
  * Never throws. A file that is not a traffic log, or one cut short, decodes as far as it can, the
  * rest becomes one `invalid` item, and {@link DecodedUsbTrafficLog.error} says why — a raw view

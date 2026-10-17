@@ -27,7 +27,7 @@ const textDecoder = new TextDecoder("utf-8");
  * (`RawFilesView`): the report's own text is a `*`-delimited wall of numbers, so the file's raw
  * view without a decode beside it is the one place the app is *less* useful for a file it owns
  * than for the same file zipped up in a run. A `.usblog` gets one for the same reason, and it is
- * the same one a run's `usb-traffic.bin` gets (`DecodedUsbTraffic`); its Text is the one line per
+ * the same one a run's `usb-traffic.usblog` gets (`DecodedUsbTraffic`); its Text is the one line per
  * message `formatUsbTrafficBytes` renders, since the file itself is binary records with no text of
  * its own to show. The other standalone kinds have no decoder to offer
  * here — a plate's is the Plates tab's, a protocol's the Protocol tab's — so for them the toggle

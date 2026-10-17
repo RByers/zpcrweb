@@ -6,6 +6,7 @@ import {
   formatZpcrwebSettings,
   hexDump,
   isUsbTrafficName,
+  isUsbTrafficRecordsName,
   parsePltd,
   parsePrcl,
   type Zpcr,
@@ -39,8 +40,9 @@ function group(name: string): string {
   if (/\.pltd$/i.test(name) || /\.plt\.csv$/i.test(name)) return "Plate setup";
   if (/\.prcl$/i.test(name)) return "Protocol";
   if (/\.Dcal$/i.test(name)) return "Calibration";
-  // The USB traffic log — `usb-traffic.bin`, or the plain-text `usb-traffic.log` of a `.zpcr`
-  // written before the binary format (`usb-traffic.md`). Not instrument output, but the same kind
+  // The USB traffic log — `usb-traffic.usblog`, the same records under an older file's
+  // `usb-traffic.bin`, or the plain-text `usb-traffic.log` of a `.zpcr` written before the binary
+  // format (`usb-traffic.md`). Not instrument output, but the same kind
   // of thing as the rest of Metadata: an account of what happened, beside `RunInfo.xml`/`.alf`.
   if (isUsbTrafficName(name)) return "Metadata";
   if (/\.(xml|txt|alf)$/i.test(name)) return "Metadata";
@@ -63,7 +65,7 @@ const TEXTUAL = /\.(xml|txt|alf|json|log|plt\.csv)$/i;
 
 /** Best default mode for a file: decoded if a decoder exists, else text for text, else hex.
  *
- * `usb-traffic.bin` opens **Decoded** (`DecodedUsbTraffic`: every item explained, byte by byte),
+ * The traffic log (`usb-traffic.usblog`, or an older file's `usb-traffic.bin`) opens **Decoded** (`DecodedUsbTraffic`: every item explained, byte by byte),
  * and is also the one binary entry with a **Text** mode: its stored form is records, and this view
  * is where their one-line-per-message rendering happens (`formatUsbTrafficBytes`,
  * `usb-traffic.md` §4). */
@@ -149,7 +151,7 @@ export function RawFilesView({ zpcr, settings }: { zpcr: Zpcr; settings: FileSet
   // The binary traffic log: textual in the sense that matters here (there is a text rendering of
   // it), just one this view generates rather than reads. The plain-text `usb-traffic.log` of an
   // older `.zpcr` is already covered by TEXTUAL and needs none of this.
-  const isTrafficLog = isUsbTrafficName(selected) && !TEXTUAL.test(selected);
+  const isTrafficLog = isUsbTrafficRecordsName(selected);
   const isTextual = TEXTUAL.test(selected) || isPltd || isPrcl || isTrafficLog;
   const hasDecoded = decodedKind(selected) !== null;
   const size = !selected ? 0 : isSettings ? settingsBytes.length : zpcr.archive.bytes(selected).length;

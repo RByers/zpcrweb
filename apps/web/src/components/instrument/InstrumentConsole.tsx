@@ -40,9 +40,9 @@ import type { CfxDeviceHandle } from "../../state/useCfxDevice";
 export interface SavedTrafficLog {
   /** The experiment it belongs to, for the title. */
   name: string;
-  /** The archive entry it is stored under — `usb-traffic.bin`, or an older file's plain-text
-   * `usb-traffic.log`. The download keeps a plain-text log's name and saves the binary records as
-   * a `.usblog`. */
+  /** The archive entry it is stored under — `usb-traffic.usblog`, or an older file's
+   * `usb-traffic.bin` or plain-text `usb-traffic.log`. The download keeps a plain-text log's name
+   * and saves the binary records as a `.usblog` whichever name they were stored under. */
   entry: string;
   /** The entry's stored bytes, verbatim: what the download button writes. */
   bytes: () => Uint8Array;
@@ -88,9 +88,9 @@ export function InstrumentConsole({
   // of this button is a complete log for decoding, not a copy of whatever the console happens to
   // be showing. The stored records, not their text: the text rendering previews a long response
   // (`usbTrafficPreview`, the same cut the lines above use), so a text download could never show
-  // what a `GETFILE` reply actually carried. Saved as a `.usblog` — the same records a run's
-  // `.zpcr` holds as `usb-traffic.bin`, under the extension the app opens as a log, so loading it
-  // back is how it gets read: its Raw view explains every message.
+  // what a `GETFILE` reply actually carried. Saved as `usb-traffic.usblog` — the same records, under
+  // the same name, a run's `.zpcr` holds them as, and the extension the app opens as a log, so
+  // loading it back is how it gets read: its Raw view explains every message.
   const downloadLog = () => downloadBytes(USB_TRAFFIC_DOWNLOAD_NAME, instrument.trafficLogBytes());
   // A saved log downloads the file's own entry, verbatim: the binary records as a `.usblog`, like
   // the live log, and an older file's plain-text `usb-traffic.log` under its own name.

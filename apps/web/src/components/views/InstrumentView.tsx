@@ -56,7 +56,7 @@
 import { useCallback, useMemo } from "react";
 import {
   formatUsbTrafficBytes,
-  isUsbTrafficName,
+  findUsbTrafficEntry,
   planRun,
   type ZpcrArchive,
   type RunPlan,
@@ -213,14 +213,14 @@ export function InstrumentView({
 
   /**
    * The selected run's own saved USB traffic log, shown in the console's slot when the live one
-   * isn't — live traffic there would belong to some other run. Either name a log is stored under
-   * (`usb-traffic.bin`, or an older file's plain-text `usb-traffic.log`): shown in the text form
-   * the Raw files view renders it in, downloaded as the entry itself.
+   * isn't — live traffic there would belong to some other run. Any name a log is stored under
+   * (`usb-traffic.usblog`, an older file's `usb-traffic.bin`, or its plain-text `usb-traffic.log`):
+   * shown in the text form the Raw files view renders it in, downloaded as the entry itself.
    */
   const savedLog = useMemo((): SavedTrafficLog | null => {
     if (showLive || !experiment?.zpcr) return null;
     const { zpcr, name } = experiment;
-    const entry = zpcr.archive.entries.find(isUsbTrafficName);
+    const entry = findUsbTrafficEntry(zpcr.archive.entries);
     if (!entry) return null;
     return {
       name,

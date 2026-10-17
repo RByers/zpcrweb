@@ -85,7 +85,7 @@ const REPORT_VIEWS = ["overview", "protocol", "raw"] as const;
 /** A `.usblog` USB traffic recording is this app's own record of a session at the instrument, not
  * anything the instrument made: no run, plate or protocol to show, only the log itself. So Raw is
  * its one tab, and {@link StandaloneRawView} opens it decoded — every message explained — the same
- * as the `usb-traffic.bin` inside a run's `.zpcr`. */
+ * as the `usb-traffic.usblog` inside a run's `.zpcr`. */
 const LOG_VIEWS = ["raw"] as const;
 
 /** A `.pltd`/`.plt.csv` uploaded on its own, rather than a run — only these three tabs apply. */
