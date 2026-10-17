@@ -15,6 +15,8 @@ it, and the file's own header comment for anything below that.
 | [`chartshot.mjs`](./chartshot.mjs) | Shared library for `zpcr.mjs curves` and `melt`: renders the web app's real chart modules to a PNG from Node. | [`chartshot.md`](./chartshot.md) |
 | [`usbpcap_decode.py`](./usbpcap_decode.py) | Decodes a USBPcap capture of CFX96 traffic, for validating `usb.md` against the real thing. | [`usbpcap_decode.md`](./usbpcap_decode.md) |
 | [`emucheck.mjs`](./emucheck.mjs) | Replays a USBPcap capture at the CFX96 emulator and reports every reply and run edge that differs — `emulator.md` §10.2's by-hand check. | [`emucheck.md`](./emucheck.md) |
+| [`cqeval.mjs`](./cqeval.mjs) | Scores the Cq methods against every run in the lab repo and `samples/`, and draws each positive curve with every method's Cq marked. | [`cqeval.md`](./cqeval.md) |
+| [`cqeval-lib.mjs`](./cqeval-lib.mjs) | The library half of `cqeval.mjs` — corpus loading, scoring and plots — for a parameter sweep to import. | [`cqeval.md`](./cqeval.md) |
 
 `zpcr.mjs`, `cfx.mjs` and `emucheck.mjs` need a built core (`npm run build`); everything browser-driven needs
 Chrome. `AGENTS.md`'s "UI testing" section says when an agent should reach for `uishot.mjs` and

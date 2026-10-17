@@ -2751,6 +2751,16 @@ is: a per-target curve needs channel→dye color separation (`calibration.md`).
   the one number that shifts every Cq on the plate — the thresholds below it update live as it
   moves, so its effect is visible rather than inferred.
 
+  Above the slider, a **Cq method** menu (`cqMethod` setting, also in `zpcrweb.json`) picks the
+  rule that *reports* each Cq, from core's `CQ_METHODS` (`threshold.md` §11), with the chosen
+  method's one-line description under it and a Reset back to the threshold crossing. It sits
+  above the threshold controls because it is downstream of them: every method but the default
+  only moves an existing threshold Cq earlier, so the thresholds still decide *which* wells have
+  a Cq, and nothing else in this section — regions, σ, thresholds — changes when it does. The one
+  visible consequence elsewhere: under a non-default method the chart's Cq rings are markers, not
+  drag handles (`onCqDrag` is withheld), because the ring then sits below the threshold at the
+  refined Cq and the pointer's height would no longer be the threshold the drag sets.
+
   Below that, **one row per fluorophore, expandable to the curves behind it** (its own chevron
   button, not a nested `<details>`, so the row stays hoverable as one unit). A fluorophore's
   threshold is a median over exactly the curves listed under it, and each curve's line shows the

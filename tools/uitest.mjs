@@ -1827,6 +1827,92 @@ async function cqFilterChecks(chrome, origin) {
 }
 
 /**
+ * The Threshold section's Cq method menu (`threshold.md` §11): that choosing a refinement moves the
+ * chart's Cq rings earlier — every one at or left of where it was, none added or removed, since a
+ * method may only re-read a call the threshold made — that the rings stop being drag handles, and
+ * that the choice is written into the run's own `zpcrweb.json` and survives a reload. Ends by
+ * putting the shared fixture back on the default, which later checks (the ring drag) depend on.
+ */
+async function cqMethodChecks(chrome, origin) {
+  console.log("\ncurves rail (Cq method)");
+  const cdp = await openPage(chrome.base, origin);
+  await loadFile(cdp, ZPCR);
+  await waitFor(() => cdp.eval(`!!document.querySelector(".chanbar")`), { what: "curves rail" });
+  await waitFor(
+    () => cdp.eval(`document.querySelectorAll(".u-over svg circle").length >= 5`),
+    { what: "Cq rings" },
+  );
+  const ringXs = () =>
+    cdp.eval(`[...document.querySelectorAll(".u-over svg circle")].map((c) => {
+      const r = c.getBoundingClientRect();
+      return Math.round((r.x + r.width / 2) * 10) / 10;
+    })`);
+  const method = () =>
+    cdp.eval(`(() => {
+      const d = [...document.querySelectorAll("details")]
+        .find((d) => /Threshold/.test(d.querySelector("summary")?.textContent ?? ""));
+      if (d) d.open = true;
+      return document.querySelector("select.threshold-method")?.value ?? null;
+    })()`);
+  const choose = (id) =>
+    cdp.eval(`(() => {
+      const s = document.querySelector("select.threshold-method");
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, ${JSON.stringify(id)});
+      s.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+
+  check("the menu starts on the threshold crossing", (await method()) === "threshold");
+  const before = await ringXs();
+  await choose("logTakeoff");
+  const after = await waitValue(ringXs, (xs) => JSON.stringify(xs) !== JSON.stringify(before), {
+    what: "the Cq rings to move under Log takeoff",
+  });
+  check("no ring is added or removed", after.length === before.length, `${before.length} → ${after.length}`);
+  check(
+    "every ring stays put or moves earlier",
+    after.every((x, i) => x <= before[i] + 0.5),
+    JSON.stringify({ before, after }),
+  );
+  check("and at least one moves earlier", after.some((x, i) => x < before[i] - 1));
+
+  // A refined ring is a marker, not a handle: hovering it no longer offers the drag cursor.
+  const ring = await cdp.eval(`(() => {
+    const r = document.querySelector(".u-over svg circle").getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  })()`);
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: ring.x, y: ring.y, buttons: 0 });
+  // A negative assertion — nothing should change — so there is no state to wait for.
+  await sleep(300);
+  const cursor = await cdp.eval(`document.querySelector(".u-over").style.cursor`);
+  check("a refined ring is not a drag handle", cursor !== "ns-resize", cursor || "(none)");
+
+  await flushWrites(cdp);
+  await waitFor(
+    async () => /"cqMethod":\s*"logTakeoff"/.test((await storedEntryText(cdp, basename(ZPCR), /zpcrweb\.json$/)) ?? ""),
+    { what: "the method to be stored in the run's zpcrweb.json" },
+  );
+  await reloadAt(cdp, `${origin}#file=${basename(ZPCR)}&view=curves`);
+  await waitFor(() => cdp.eval(`!!document.querySelector("select.threshold-method")`), {
+    what: "the reloaded Cq method menu",
+  });
+  // The file's settings are seeded in an effect after the first render, so the menu can read the
+  // default for a frame; the rings landing is the analysis having run with whatever was seeded.
+  await waitFor(() => cdp.eval(`document.querySelectorAll(".u-over svg circle").length >= 5`), {
+    what: "the reloaded Cq rings",
+  });
+  const reloaded = await waitStable(method, { what: "the reloaded Cq method" });
+  check("the method survives a reload — it went into the file", reloaded === "logTakeoff", reloaded);
+
+  await choose("threshold");
+  await flushWrites(cdp);
+  await waitFor(
+    async () => /"cqMethod":\s*"threshold"/.test((await storedEntryText(cdp, basename(ZPCR), /zpcrweb\.json$/)) ?? ""),
+    { what: "the default method to be stored again" },
+  );
+  cdp.close();
+}
+
+/**
  * Dragging a Cq ring on the chart to set that one curve's threshold (`CurveChart`'s `onCqDrag`).
  *
  * Every part of this is invisible to a screenshot and to the core suite: that the ring is grabbable
@@ -8548,6 +8634,7 @@ async function main() {
     await persistedThresholdChecks(chrome, origin, pw);
     await cqFilterChecks(chrome, origin);
     await cqDragChecks(chrome, origin);
+    await cqMethodChecks(chrome, origin);
     await wellHeaderChecks(chrome, origin);
     await referenceChecks(chrome, origin);
     await calibrationChecks(chrome, origin);

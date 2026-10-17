@@ -87,7 +87,8 @@ itself, so it starts from something better than a filename.
     "thresholdOverrides": { "FAM": 210, "Texas Red": 49 },
     "curveThresholdOverrides": { "3,2,Texas Red": 120 },
     "thresholdMultiplier": 20,
-    "calibrationNormalization": "global"
+    "calibrationNormalization": "global",
+    "cqMethod": "threshold"
   }
 }
 ```
@@ -104,6 +105,7 @@ itself, so it starts from something better than a filename.
 | `analysis.thresholdMultiplier` | number? | §5.2's `k` in `threshold = k × median baseline noise`, for every group with no override. Must be > 0. |
 | `analysis.subtractDark` | boolean? | **Retired.** Whether the LED-off `DARKDATA` was subtracted before colour separation. The stage is gone — subtracting it makes the reconstruction of the instrument's own curves 260× worse, and a constant background cannot change any reported number (`calibration.md` §4.2a). Still parsed so files carrying it load unchanged; no longer written, and nothing consumes it. |
 | `analysis.calibrationNormalization` | `"none" \| "column" \| "global"`? | Calibration matrix column normalization (`calibration.md` §3). Not exposed in the UI. |
+| `analysis.cqMethod` | string? | Which rule reports each Cq — an id from `cqMethod.ts`'s `CQ_METHODS` (`threshold.md` §11). `"threshold"` is the crossing rule and the default. An id this build doesn't know is dropped on read, so a file written by a newer build falls back to the crossing rather than failing. |
 
 `experimentName` is the one field written only when it has a value: writing a derived name back
 would freeze it, and "unnamed" has to stay expressible. The app writes every live `analysis`

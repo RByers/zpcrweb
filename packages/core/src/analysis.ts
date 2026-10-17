@@ -20,6 +20,7 @@ import {
   resolveThreshold,
   type AutoThresholdOptions,
 } from "./threshold.js";
+import { refineCq, type CqMethod } from "./cqMethod.js";
 
 export interface CurveBaselineResult {
   baselineRegion: BaselineRegion;
@@ -158,7 +159,12 @@ export interface CqTableEntry extends CurveBaselineResult {
   /** Where {@link threshold} came from: §5.1's auto value, an override on the whole {@link group},
    * or one on this curve alone (which outranks both). */
   thresholdSource: "auto" | "group" | "curve";
+  /** The reported Cq: {@link thresholdCq}, or the {@link CqTableOptions.cqMethod} refinement of
+   * it — never later than it, and never present when it is absent (`cqMethod.ts`). */
   cq: number | null;
+  /** §6's threshold-crossing Cq, whatever the method. Baseline regions, the plateau filter and
+   * every threshold are placed with this, so switching methods moves only {@link cq}. */
+  thresholdCq: number | null;
   /** The end-point RFU (`threshold.md` §7): the mean of the last five cycles of the corrected
    * curve, after `LinearBaseLineNormalizedCurveFit`'s plateau filter. Reproduces CFX's own
    * `End RFU` exactly. Some assays report this instead of a Cq. */
@@ -186,6 +192,8 @@ export interface CqTableOptions {
   /** Baseline subtraction mode; defaults to {@link ANALYSIS_BASELINE_MODE} and should normally be
    * left alone, so every view reports the same Cq. */
   baselineMode?: BaselineMode;
+  /** Which rule reports the Cq (`cqMethod.ts`). Default `"threshold"`, §6's crossing. */
+  cqMethod?: CqMethod;
 }
 
 /**
@@ -279,11 +287,30 @@ export function computeCqTable(
         : options.thresholdOverrides?.get(c.group) !== undefined
           ? "group"
           : "auto";
-    const cq = computeCq(c.cycles, b.correctedValues, threshold);
+    const thresholdCq = computeCq(c.cycles, b.correctedValues, threshold);
+    const cq = refineCq(options.cqMethod, {
+      cycles: c.cycles,
+      values: c.values,
+      corrected: b.correctedValues,
+      baselineFit: b.baselineFit,
+      baselineRegion: b.baselineRegion,
+      noise: b.noise,
+      threshold,
+      thresholdCq,
+    });
     // The plateau filter runs after the Cq, which it cannot change (`threshold.md` §A.7), and
-    // feeds only the end-point RFU.
-    const endRfu = endPointRfu(smoothPlateauTail(b.correctedValues, cq));
-    table.set(c.key, { ...b, group: c.group, threshold, groupThreshold, thresholdSource, cq, endRfu });
+    // feeds only the end-point RFU. It starts from the *threshold* Cq — that is the measured rule.
+    const endRfu = endPointRfu(smoothPlateauTail(b.correctedValues, thresholdCq));
+    table.set(c.key, {
+      ...b,
+      group: c.group,
+      threshold,
+      groupThreshold,
+      thresholdSource,
+      cq,
+      thresholdCq,
+      endRfu,
+    });
   });
   return table;
 }

@@ -254,6 +254,15 @@ export {
   DEFAULT_THRESHOLD_MULTIPLIER,
 } from "./threshold.js";
 export {
+  CQ_METHODS,
+  DEFAULT_CQ_METHOD,
+  cqMethodInfo,
+  isCqMethod,
+  refineCq,
+  applyRefiner,
+} from "./cqMethod.js";
+export type { CqMethod, CqMethodInfo, CqRefineInput, CqRefiner } from "./cqMethod.js";
+export {
   resolveTubeType,
   wellTubeType,
   plateTubeTypes,

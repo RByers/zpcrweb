@@ -5,6 +5,7 @@ import {
   buildAnalysisRows,
   buildMeltRows,
   computeMeltAnalysisFor,
+  DEFAULT_CQ_METHOD,
   meltCsv,
   meltCurvesFromFluor,
   meltSegments,
@@ -1814,6 +1815,8 @@ export function CurvesView({ zpcr, settings, onChange }: Props) {
               revealCurve={revealThresholdCurve}
               multiplier={settings.thresholdMultiplier}
               onMultiplierChange={(v) => onChange({ thresholdMultiplier: v })}
+              cqMethod={settings.cqMethod}
+              onCqMethodChange={(v) => onChange({ cqMethod: v })}
               onGroupOverride={setThresholdOverride}
               onCurveOverride={setCurveThresholdOverride}
               onHoverGroup={hoverThresholdGroup}
@@ -1929,8 +1932,10 @@ export function CurvesView({ zpcr, settings, onChange }: Props) {
             thresholdRegions={settings.curveView === "relative" && !!hoverThreshold?.regions}
             onCqDragStart={beginCqDrag}
             // Channel space has no per-curve threshold to set — and no Cq rings either (see
-            // `channelAnalysis`) — so the handles are simply absent there.
-            onCqDrag={calibrationOn ? dragCq : undefined}
+            // `channelAnalysis`) — so the handles are simply absent there. Nor under a Cq method
+            // other than the threshold crossing: the ring then sits below the threshold, at the
+            // refined Cq, so the pointer's height would no longer be the threshold it sets.
+            onCqDrag={calibrationOn && settings.cqMethod === DEFAULT_CQ_METHOD ? dragCq : undefined}
             onCqDragEnd={endCqDrag}
             onHoverWell={setHoveredChartWell}
           />

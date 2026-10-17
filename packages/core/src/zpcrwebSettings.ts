@@ -22,6 +22,7 @@
  * by hand) degrades field by field instead of failing as a whole.
  */
 
+import { isCqMethod } from "./cqMethod.js";
 import type { ZpcrArchive } from "./archive.js";
 import type { NormalizationMode } from "./calibration.js";
 import type { Zpcr } from "./types.js";
@@ -67,6 +68,9 @@ export interface ZpcrwebAnalysisSettings {
   subtractDark?: boolean;
   /** Calibration matrix column normalization (`calibration.md` §3). */
   calibrationNormalization?: NormalizationMode;
+  /** Which rule reports the Cq (`cqMethod.ts`'s `CQ_METHODS` ids). An id this build doesn't know
+   * is dropped on read, so the run falls back to the default threshold rule. */
+  cqMethod?: string;
 }
 
 /** The whole `zpcrweb.json` document. */
@@ -138,6 +142,8 @@ function parseAnalysis(raw: unknown): ZpcrwebAnalysisSettings | undefined {
   ) {
     out.calibrationNormalization = raw.calibrationNormalization as NormalizationMode;
   }
+
+  if (isCqMethod(raw.cqMethod)) out.cqMethod = raw.cqMethod;
 
   return Object.keys(out).length > 0 ? out : undefined;
 }

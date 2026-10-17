@@ -24,6 +24,7 @@
  * rounded to two decimals, a `.zpcr` as binary float32).
  */
 
+import type { CqMethod } from "./cqMethod.js";
 import {
   ANALYSIS_BASELINE_MODE,
   computeCqTable,
@@ -573,6 +574,9 @@ export interface RunAnalysisSettings {
   /** Calibration matrix column normalization; see `calibration.md` §3. Default `"global"`.
    * Doesn't change any reported RFU for a full-column-rank matrix — only conditioning. */
   calibrationNormalization?: NormalizationMode;
+  /** Which rule reports each computed Cq (`cqMethod.ts`, `threshold.md` §11). Default
+   * `"threshold"`. Never applies to a Cq the file supplies itself ({@link cqSource} `"file"`). */
+  cqMethod?: CqMethod;
   /** Whether {@link RunAnalysis.cqTable}'s baseline fields (correctedValues/baselineFit/
    * baselineRegion/deltaRfu) come from this library's computation or the source file's own
    * {@link FileAnalysis}, for a curve that carries one. Default `"file"`. */
@@ -599,6 +603,7 @@ export function runAnalysisSettingsFromZpcrweb(
       : undefined,
     thresholdMultiplier: a.thresholdMultiplier,
     calibrationNormalization: a.calibrationNormalization,
+    cqMethod: a.cqMethod,
   };
 }
 
@@ -644,6 +649,7 @@ function blendWithFileAnalysis(
   }
   if ((settings.cqSource ?? "file") === "file") {
     out.cq = fileAnalysis.cq;
+    out.thresholdCq = fileAnalysis.cq;
     out.threshold = fileAnalysis.threshold;
     out.endRfu = fileAnalysis.endRfu;
   }
@@ -997,6 +1003,7 @@ export function computeRunAnalysis(
       thresholdOverrides: settings.thresholdOverrides,
       curveThresholdOverrides: settings.curveThresholdOverrides,
       autoThreshold: { multiplier: settings.thresholdMultiplier },
+      cqMethod: settings.cqMethod,
     },
   );
   let cqTable: Map<string, CqTableEntry>;

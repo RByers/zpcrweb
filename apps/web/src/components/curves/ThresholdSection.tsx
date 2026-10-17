@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { CQ_METHODS, DEFAULT_CQ_METHOD, cqMethodInfo, type CqMethod } from "@zpcrweb/core";
 import { DEFAULT_THRESHOLD_MULTIPLIER } from "../../state/useZpcrStore";
 import { ResetIcon } from "../ResetIcon";
 
@@ -40,6 +41,11 @@ interface Props {
   groups: ThresholdGroupRow[];
   multiplier: number;
   onMultiplierChange: (value: number) => void;
+  /** Which rule reports each Cq (`cqMethod.ts`). Every rule but the default starts from the
+   * threshold crossing and may only move it earlier, so the thresholds below still decide which
+   * wells have a Cq at all. */
+  cqMethod: CqMethod;
+  onCqMethodChange: (value: CqMethod) => void;
   /** `raw` empty clears the override, putting the fluorophore back on its auto threshold. */
   onGroupOverride: (fluor: string, raw: string) => void;
   /** `raw` empty clears the override, putting the curve back on its group's threshold. */
@@ -75,6 +81,8 @@ export function ThresholdSection({
   groups,
   multiplier,
   onMultiplierChange,
+  cqMethod,
+  onCqMethodChange,
   onGroupOverride,
   onCurveOverride,
   onHoverGroup,
@@ -106,8 +114,41 @@ export function ThresholdSection({
     revealRef.current?.scrollIntoView({ block: "nearest" });
   }, [revealKey, expanded]);
 
+  const method = cqMethodInfo(cqMethod);
+
   return (
     <>
+      {/* The Cq method sits above the threshold controls because it is downstream of them: the
+          threshold decides *whether* a well has a Cq, the method only *where* it is reported
+          (`threshold.md` §11). */}
+      <div className="threshold-k">
+        <label className="threshold-k__head">
+          <span>Cq method</span>
+          <select
+            className="threshold-method"
+            value={method.id}
+            onChange={(e) => onCqMethodChange(e.currentTarget.value)}
+          >
+            {CQ_METHODS.map((m) => (
+              <option key={m.id} value={m.id} title={m.description}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="threshold-k__foot">
+          <span className="threshold-k__hint">{method.description}</span>
+          <button
+            type="button"
+            className="rail__link"
+            disabled={method.id === DEFAULT_CQ_METHOD}
+            onClick={() => onCqMethodChange(DEFAULT_CQ_METHOD)}
+          >
+            Reset
+          </button>
+        </div>
+      </div>
+
       {/* §5.1's `k` in `threshold = k × median baseline noise`. Adjustable because the calibrated
           default rests on two anchors from a single run (see `AutoThresholdOptions.multiplier`),
           and because it is the one number that moves every Cq on the plate — the per-group

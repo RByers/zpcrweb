@@ -24,6 +24,7 @@
  */
 
 import {
+  DEFAULT_CQ_METHOD,
   DEFAULT_THRESHOLD_MULTIPLIER,
   runAnalysisSettingsFromZpcrweb,
   ZPCRWEB_SETTINGS_VERSION,
@@ -70,6 +71,7 @@ export const ANALYSIS_KEYS = [
   "curveThresholdOverrides",
   "thresholdMultiplier",
   "calibrationNormalization",
+  "cqMethod",
 ] as const;
 
 export type AnalysisKey = (typeof ANALYSIS_KEYS)[number];
@@ -87,6 +89,7 @@ export function defaultAnalysisSettings(): AnalysisSettings {
     curveThresholdOverrides: new Map<string, number>(),
     thresholdMultiplier: DEFAULT_THRESHOLD_MULTIPLIER,
     calibrationNormalization: "global",
+    cqMethod: DEFAULT_CQ_METHOD,
   };
 }
 
@@ -113,6 +116,7 @@ export function analysisFromZpcrweb(doc: ZpcrwebSettings | null | undefined): An
       : base.curveThresholdOverrides,
     thresholdMultiplier: fromFile.thresholdMultiplier ?? base.thresholdMultiplier,
     calibrationNormalization: fromFile.calibrationNormalization ?? base.calibrationNormalization,
+    cqMethod: fromFile.cqMethod ?? base.cqMethod,
   };
 }
 
@@ -128,6 +132,7 @@ export function zpcrwebFromAnalysis(settings: AnalysisSettings): ZpcrwebSettings
     curveThresholdOverrides: Object.fromEntries(settings.curveThresholdOverrides),
     thresholdMultiplier: settings.thresholdMultiplier,
     calibrationNormalization: settings.calibrationNormalization,
+    cqMethod: settings.cqMethod,
   };
   const doc: ZpcrwebSettings = {
     version: ZPCRWEB_SETTINGS_VERSION,

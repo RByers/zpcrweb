@@ -37,7 +37,8 @@ judgement rather than second-guessing it. §6 says why, and §B.1 covers the two
 used to be here.
 
 > **Status.** §3–§7 are implemented and shipped. §8 is the app's interface over them, §9 the settings
-> a saved experiment carries, §10 what is missing. §A is where the rules come from — most are
+> a saved experiment carries, §10 what is missing, and §11 the optional Cq methods that report a
+> threshold call earlier (tuned in Appendix C). §A is where the rules come from — most are
 > *measured* against the instrument software's own exported results for a run committed in
 > `samples/`, not merely plausible — and §B records what was tried and rejected on the way. Read §A
 > before changing any number in §3–§7.
@@ -53,6 +54,7 @@ One pass, in five stages, with one loop in it:
 | Baseline noise (§5.1) | a per-curve jitter estimate, σ | `baselineNoise()`, `packages/core/src/threshold.ts` |
 | Threshold (§5.2–§5.3) | one RFU level per fluorophore, overridable | `autoThreshold()`, `resolveThreshold()`, same file |
 | Cq (§6) | a fractional cycle, or nothing | `computeCq()`, same file |
+| Cq method (§11) | the same call, optionally reported earlier | `refineCq()`, `packages/core/src/cqMethod.ts` |
 | End-point RFU (§7) | the plateau level, for assays that report it | `endPointRfu()`, `baseline.ts` |
 
 The stages are not independent: **the baseline region depends on the Cq, and the Cq depends on the
@@ -321,6 +323,9 @@ only to report a Cq but to show what it was derived from and let it be corrected
   downstream of it.
 - **A curve whose whole corrected trace sits above its threshold is flagged** (⚠), because §6 gives
   it no Cq and that is otherwise indistinguishable from a flat well.
+- **The Cq method is a menu** above the slider (§11): the threshold crossing by default, or one of
+  three refinements that report the same calls earlier. Under a refinement the Cq rings are
+  markers rather than drag handles, since the ring no longer sits on the threshold line.
 - **A row with no Cq is greyed, never hidden**, so a well's disqualification stays visible; with no
   quality gates left, "no Cq" has exactly one cause, and greying reacts live to editing a threshold.
 
@@ -364,7 +369,7 @@ unexercised by any sample in hand:
 | `pCRDigitalFilter`, `smoothFilterWidthPref` | **Inert.** No smoothing appears in the exported curves (§A.6). |
 | `baselineBeginRepeat` / `EndRepeat` | **Misleading.** They are the defaults an automatic search starts from, not the regions actually used — several wells' real regions are nowhere near 2–9 (§A.7). |
 | `pCRBaseLine` | Six modes. `Raw` and `RawBaseLineSubtracted` produce no Cq at all; `LinearBaseLineNormalized` is what §4 implements; `LinearBaseLineNormalizedCurveFit` is that plus §4's plateau filter, and is the observed default; the two `Reference…` modes normalise against a passive reference dye first, and are not implemented (§10). |
-| `algorithmCtDetection` | `Threshold` is §6. A `NoThreshold` mode takes Cq from curve shape instead; not implemented (§10). |
+| `algorithmCtDetection` | `Threshold` is §6. A `NoThreshold` mode takes Cq from curve shape instead; not implemented (§10). CFX Maestro's UI calls the two "Single Threshold" and "Regression"; §11's `sigmoidFit` is a regression method in spirit, not a reproduction. |
 | `pDriftCorrection` | Not implemented; a baseline setting rather than an optical one, but see [`calibration.md`](./calibration.md) §6. |
 | `BeginCyclesSkip` / `EndCyclesSkip` | Drop leading/trailing cycles from consideration; 0 in every sample. |
 | `pCRBaseLineMethod`'s sub-window (`dataWindowFractionFullCycle`, `…WidthFractionFullCycle`) | 1 and 0.99 in every sample, i.e. the whole run, so their reading as a position and a width is untestable. |
@@ -390,10 +395,13 @@ would mean shipping untested code and a UI control for it.
   threshold at all, making it immune to §5.2's open question. Its values are not comparable with
   threshold-crossing values, which is why it cannot simply be an alternative source for the same
   column: it would have to be reported as a quantity of its own, beside the Cq rather than instead of
-  it. This library implemented a version of it once and deleted it (§B.1).
+  it. This library implemented a version of it once and deleted it (§B.1). §11's methods are not
+  this: each one only re-reads a call the threshold already made.
 - **The end-point call** — §7. Needs the negative-control rule, visible in the export but only from
   one plate.
 - **Manual baseline windows** (§8) and a **smoothed display overlay** (§4).
+- **A per-dye Cq method**, and **calibrating §11 against CFX Maestro's "Regression" mode** — the
+  latter needs an export of a run analysed in that mode, which no sample has.
 
 ### Genuinely open
 
@@ -414,6 +422,82 @@ would mean shipping untested code and a UI control for it.
   filter runs, and is dye- and well-specific, so it belongs to
   [`calibration.md`](./calibration.md) §8 rather than here. Well factors are ruled out — that file's
   `wellFactorsCollection` is the default identity table.
+
+## 11. Cq methods — reporting the Cq earlier
+
+> *This library's own; tuned on the lab corpus — Appendix C.* Implemented by `refineCq()` in
+> `packages/core/src/cqMethod.ts`, the methods in `packages/core/src/cqMethods/`, and
+> `computeCqTable()`'s `cqMethod` option; scored by `tools/cqeval.mjs`.
+
+### 11.1 The problem
+
+§6's crossing is exact against the instrument, but it reports the cycle where a curve reaches §5.2's
+threshold — 20× the median baseline noise — and on a clean curve that is visibly *after* the curve
+has left its baseline. Across the lab's CFX runs the threshold Cq sits a median **2.3 cycles after**
+the curve last rose through 3σ of its own noise (§C.2). Plotted on a log axis, the ring sits well up
+the straight exponential line rather than at its foot, which is what makes a Cq read as late.
+
+The obvious fix — a lower threshold — is the wrong one. Halving the multiplier moves Cq only 1.2
+cycles earlier and gives **57 more wells a Cq** across 14 CFX runs (+27%), and 1061 more across the
+Biomeme corpus (§C.1). The threshold's job is to decide *whether* a well amplified; it is the
+reading of *where* that this section changes.
+
+### 11.2 The contract
+
+A Cq method is a **refinement of the threshold Cq**, never a replacement. `computeCqTable` runs §3–§6
+exactly as before, then hands each curve's threshold Cq to the chosen method, and `applyRefiner`
+holds every method to three rules:
+
+| Rule | Consequence |
+|---|---|
+| No threshold Cq ⇒ no Cq | A method can never add a call, so switching methods cannot create a false positive. |
+| Result ∈ [cycle 3, threshold Cq], finite, else the threshold Cq | A method can only move a Cq earlier, never later, and never into the unanalysed first reads (§6). |
+| Nothing upstream moves | Baseline regions, σ, every threshold and the plateau filter (§4, §7) are still placed with the threshold Cq, which `CqTableEntry.thresholdCq` keeps beside the reported `cq`. |
+
+That last rule is what keeps §A's measurements true under every method, and is why §B.1's objection
+to the old threshold-free Cq does not apply here. That method was a silent second source for the same
+column, able to call wells the threshold did not. These are a labelled choice of how the threshold's
+own calls are read.
+
+### 11.3 The methods
+
+All three find where the curve takes off **in log space**. On a log axis the baseline is a floor and
+the exponential a straight line, and the takeoff is the corner between them — the peak of
+`d²/dc² ln F`. For `F = P + A·e^(b·c)` that peak is exactly where the exponential term equals the
+floor `P`, so each method is, at heart, a choice of floor and a way of finding the corner robustly.
+
+| id | Menu label | What it does | CFX median / max earlier |
+|---|---|---|---|
+| `threshold` | Single threshold | §6's crossing. The default, and CFX Maestro's own default mode. | — |
+| `logTakeoff` | Log takeoff | Fits the early exponential (`ln corrected` against cycle, weighted, from the 3σ rise up to 5 × threshold) and solves analytically for the corner with a floor of 0.4 × threshold. Declines when the fitted per-cycle gain is outside 1.2–2.5 or the move would exceed 3 cycles. | 1.32 / 2.47 |
+| `logKnee` | Log-space knee | Walks back from the crossing to the corner of a hinge fit `ln(max(y, F)/F) ≈ s·max(c − k, 0)`, with `F` = 0.25 × threshold, searched over the 3 cycles before the crossing; never before the curve last rose through 0.25 × threshold or 3σ. The most aggressive. | 1.75 / 3.00 |
+| `sigmoidFit` | Curve fit | Fits a logistic `y0 + A/(1 + e^(−(c−c0)/b))` by weighted Levenberg–Marquardt over the rise, then takes the log-space corner of the *fitted* curve with a floor of 0.6 × threshold. Poor or implausible fits fade back to the threshold Cq through soft gates. The analogue of CFX Maestro's "Regression" mode, whose own model is not published. | 0.93 / 3.18 |
+
+**Every level is a fraction of the threshold, not of the curve's own σ** — the one design rule all
+three converged on independently (§C.3). Replicate wells share a threshold but not a σ, which varies
+up to 8× between replicates. A per-curve floor puts each replicate's corner at a different height
+and roughly doubles their scatter. Per-curve σ survives only as a sanity gate against reporting a Cq
+inside a curve's own noise. A consequence worth knowing: a hand-set threshold moves the floors with
+it, so under a refining method a higher threshold still means a later Cq.
+
+**Which to use.** `logTakeoff` is the recommended alternative: it calls a clean CFX curve ~1.3
+cycles earlier with replicate scatter essentially unchanged (0.185 → 0.202 cycles, §C.2). `logKnee`
+calls earliest and costs more scatter (0.265); `sigmoidFit` is the most cautious. None is the
+default: the default stays the rule the instrument's own numbers are reproduced with (§A).
+
+> **Future:** a method chosen per run is a single setting; a per-dye choice has no use case yet.
+> Calibrating any method against CFX Maestro's own "Regression" export would need an export of a run
+> analysed in that mode — none is in hand.
+
+### 11.4 In the app
+
+The Curves rail's Threshold section carries a **Cq method** menu above the auto-threshold slider,
+with the chosen method's description under it; the choice is saved in the run's `zpcrweb.json`
+(`zpcrweb-json.md` §3), so it travels with the file. Under any method but `threshold` the chart's
+Cq rings are markers rather than drag handles (§8), because the ring then sits below the threshold
+line. A Biomeme Cq shown from the file (`biomeme.md`) is never refined — the method applies only to
+this library's own computation. `tools/zpcr.mjs results --cq-method <id>` reports the same numbers
+from the command line.
 
 ---
 
@@ -736,3 +820,91 @@ Two structural variants were tried; neither is an improvement:
   converge — a different fixed point reached less reliably, not a simpler route to this one.
 - **Dropping the outer threshold re-resolution** (place regions, then keep the whole-run thresholds)
   moves Cq by up to 0.73 cycles. Both passes are load-bearing.
+
+---
+
+# Appendix C — Cq methods: how they were tuned, and what failed
+
+*From the lab corpus, with `tools/cqeval.mjs`; every number here is reproducible with it.*
+
+### C.1 The corpus, and the null hypothesis
+
+Two corpora, each run analysed as the app opens it (its own `zpcrweb.json` thresholds; a `.pcrd`'s
+persisted threshold; a Biomeme run on this library's Cq):
+
+| Corpus | Runs | Positive curves | Negative curves |
+|---|---|---|---|
+| CFX — every `.zpcr`/`.pcrd` in the lab repo and `samples/`, gradient tests excluded | 14 | 209 | 703 |
+| Biomeme — every `.bmrun` in the lab repo, deduplicated | 373 | 3004 | 3263 |
+
+Only positives are scored, since by §11.2 a method cannot touch a negative. Before any method, the
+alternative it competes with — a lower threshold:
+
+| Multiplier | CFX new calls | CFX shift of existing Cq (median / p90) | Biomeme new calls | Biomeme shift |
+|---|---|---|---|---|
+| 15× | 11 | 0.49 / 0.69 | 422 | 0.83 / 3.24 |
+| 10× | 57 | 1.20 / 1.75 | 1061 | 2.06 / 7.68 |
+| 7× | 121 | 1.88 / 3.07 | 1591 | 3.15 / 11.19 |
+| 5× | 193 | 2.65 / 4.51 | 2053 | 4.23 / 13.76 |
+
+Most of the new calls are flat or drifting wells — at 10× they include a ROX well called at cycle 2.1.
+
+### C.2 The shipped methods
+
+| | `logTakeoff` | `logKnee` | `sigmoidFit` |
+|---|---|---|---|
+| **CFX** median / p90 / max earlier | 1.32 / 1.61 / 2.47 | 1.75 / 2.42 / 3.00 | 0.93 / 1.19 / 3.18 |
+| CFX unchanged | 9 | 0 | 7 |
+| CFX too early | 0 | 0 | 0 |
+| CFX replicate SD, threshold 0.185 → | 0.202 | 0.265 | 0.202 |
+| **Biomeme** median / p90 / max earlier | 0.00 / 1.92 / 3.00 | 2.33 / 3.00 / 3.00 | 0.00 / 1.25 / 4.49 |
+| Biomeme unchanged | 1560 | 25 | 1865 |
+| Biomeme too early | 0 | 5 | 8 |
+| Biomeme clean replicate SD, threshold 0.474 → | 0.559 | 0.552 | 0.490 |
+| Biomeme device Cq − method Cq (median) — threshold alone: 1.08 | 2.27 | 2.98 | 1.88 |
+
+The metrics, as `tools/cqeval.md` defines them:
+
+- **Too early** — a Cq more than a cycle before `rise3`, the cycle where the corrected curve last
+  rises through 3σ of its own noise. It is the "pushed back before the obvious rise" count.
+- **Replicate SD** — the mean standard deviation over groups of ≥ 2 positive wells sharing run,
+  sample, target, dye *and plate row*, NTC/NRT excluded. On CFX that is 11 groups, 9 of them the
+  technical triplets of `20230829_135443_CT019138_SINGLE_STEP_.zpcr`. "Clean" Biomeme groups are the
+  45 whose threshold-Cq SD is under 1 cycle; the rest are mislabelled or genuinely different wells.
+
+Two readings matter. On CFX all three call earlier with no curve pushed before its rise, and the
+contact sheets agree: the refined rings sit at the foot of the log-space line, between the 3σ level
+and the threshold. On Biomeme the threshold Cq is *already* a median 1.08 cycles earlier than the
+device's own, which is why `logTakeoff` and `sigmoidFit` decline on half the curves or more: the
+lateness this section addresses is a CFX-side problem.
+
+### C.3 What failed
+
+Four families were built, one per subagent, each tuned against the same harness.
+
+- **The literal takeoff point** — the peak of `d² ln F` on the raw curve, background included
+  (Tichopad's form) — moves almost nothing: 199 of 209 CFX curves unchanged. A CFX background sits
+  ~2000σ above zero, so its corner with the exponential falls *after* a 20σ threshold.
+- **A sampled second derivative** (Savitzky–Golay, width 3–7, of `ln(corrected + floor)`) does move
+  the Cq 1.2–1.7 cycles, but the knee is broad against one-cycle sampling and noise picks the peak
+  sample: tight triplets scatter 0.43–0.93 cycles against the threshold's 0.10. Unbounded, it also
+  locks onto the dip of a mis-fit baseline before the rise: 53–155 too early. Both shipped corner
+  finders are *fits* for this reason.
+- **Per-curve floors.** Every family's first version placed its floor at k × the curve's own σ.
+  Under the plate-row replicate grouping that scatters replicates: `sigmoidFit` went 0.185 → 0.418,
+  `logKnee` 0.185 → 0.407. Re-expressing the same levels as fractions of the shared threshold
+  brought both back to 0.20–0.27 (§11.3's design rule). An earlier grouping that ignored the plate
+  row had merged different assays into one "replicate" group and reported the opposite — that
+  per-curve floors *improved* precision.
+- **Hard gates that make one replicate fall back while its siblings shift** cost as much as
+  per-curve floors (`sigmoidFit` 0.257 vs 0.202 with soft gates; `logKnee`'s "decline noisy curves"
+  variant 0.39–0.55 on CFX). Hence `sigmoidFit`'s soft gates and `logKnee`'s edge-pinned corners being
+  kept rather than rejected.
+- **Exponential back-extrapolation** to a fixed fraction of the threshold (LinRegPCR-style, `expBackfit`)
+  met the too-early goal but was, in effect, a constant 2-cycle shift set by its cap, with more
+  scatter than `logTakeoff` (0.296). `logTakeoff` is the same idea extrapolated to the analytic
+  log-space corner instead, so `expBackfit` was dropped.
+- **The linear-space second-derivative maximum** of the fitted sigmoid — the classic "SDM" Cq — is
+  later than the threshold on almost every curve, so the contract clamps it to no change.
+- **Looser `logKnee` noise gates** (2σ, 2.5σ) call more Biomeme curves early: 38 and 17 too early.
+  3σ is the loosest that keeps that count at 5.

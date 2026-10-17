@@ -2,7 +2,7 @@
 /**
  * `zpcr` — a command-line face on `@zpcrweb/core`'s run-analysis pipeline.
  *
- *   node tools/zpcr.mjs <run> results [--password <pw>] [--step <n>]
+ *   node tools/zpcr.mjs <run> results [--password <pw>] [--step <n>] [--cq-method <id>]
  *   node tools/zpcr.mjs <run> curves  [--wells A1,B2-D5] [--rows A-C] [--cols 1,5]
  *                                     [--fluors FAM,HEX] [-o out.png] [--size WxH] [--dpr N]
  *   node tools/zpcr.mjs <run> melt    [same selection flags] [--raw]
@@ -56,6 +56,7 @@ import {
   channelLabel,
   computeMeltAnalysisFor,
   computeRunAnalysis,
+  CQ_METHODS,
   curveKey,
   meltCurvesFromFluor,
   meltSegments,
@@ -111,7 +112,7 @@ async function runFromFile(path, password) {
 
 function usage() {
   console.error(
-    "usage: zpcr <run> results [--password <pw>] [--step <n>]\n" +
+    "usage: zpcr <run> results [--password <pw>] [--step <n>] [--cq-method <id>]\n" +
       "       zpcr <run> curves  [--password <pw>] [--step <n>] [-o <out.png>]\n" +
       "                           [--wells A1,B2-D5] [--rows A-C] [--cols 1,5-8]\n" +
       "                           [--fluors FAM,HEX] [--size 1100x620] [--dpr 1]\n" +
@@ -425,6 +426,7 @@ async function main() {
     else if (cmd === "new" && flag === "--force") opts.force = true;
     else if (cmd !== "new" && flag === "--password") password = rest[++i];
     else if (cmd !== "new" && flag === "--step") step = Number(rest[++i]);
+    else if (cmd !== "new" && flag === "--cq-method") opts.cqMethod = rest[++i];
     else if (plots && (flag === "-o" || flag === "--out")) opts.out = rest[++i];
     else if (plots && flag === "--wells") opts.wells = rest[++i];
     else if (plots && flag === "--rows") opts.rows = rest[++i];
@@ -468,6 +470,15 @@ async function main() {
   // outranks it, since that's this library's own record of the same decision, written later.
   if (!settings.thresholdOverrides && zpcr.persistedThresholds) {
     settings.thresholdOverrides = zpcr.persistedThresholds;
+  }
+
+  // `--cq-method` outranks the file's own `zpcrweb.json` choice, like any flag over a default.
+  if (opts.cqMethod != null) {
+    if (!CQ_METHODS.some((m) => m.id === opts.cqMethod)) {
+      console.error(`unknown --cq-method ${opts.cqMethod}; one of ${CQ_METHODS.map((m) => m.id).join(", ")}`);
+      process.exit(1);
+    }
+    settings.cqMethod = opts.cqMethod;
   }
 
   const asked = step != null && !Number.isNaN(step) ? step : undefined;

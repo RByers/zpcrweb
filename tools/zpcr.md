@@ -11,7 +11,7 @@ so neither the CSV nor the PNG is a second implementation that can drift.
 ## Usage
 
 ```sh
-node tools/zpcr.mjs <run> results [--password <pw>] [--step <n>]
+node tools/zpcr.mjs <run> results [--password <pw>] [--step <n>] [--cq-method <id>]
 node tools/zpcr.mjs <run> curves  [--password <pw>] [--step <n>] [selection] [-o out.png]
                                   [--size WxH] [--dpr N]
 node tools/zpcr.mjs <run> melt    [same flags as curves] [--raw]
@@ -27,6 +27,9 @@ on extension the way the app routes a dropped file. `new` is the one command who
 
 Prints the run's results table as CSV on stdout — one row per loaded well/fluorophore pair, Cq and
 all. This is the same table the web app's Curves view shows in Table mode and downloads as CSV.
+
+`--cq-method <id>` reports Cq with one of the registered Cq methods (`threshold.md` §11) instead
+of whichever the run's own `zpcrweb.json` chose — the threshold crossing, when it chose none.
 
 ## `curves`
 

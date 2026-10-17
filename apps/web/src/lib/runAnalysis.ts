@@ -32,6 +32,7 @@ export function useRunAnalysis(
       settings.curveThresholdOverrides,
       settings.thresholdMultiplier,
       settings.calibrationNormalization,
+      settings.cqMethod,
       settings.baselineSource,
       settings.cqSource,
       activeStep,
