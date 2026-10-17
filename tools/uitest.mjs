@@ -2415,12 +2415,23 @@ async function wellHeaderChecks(chrome, origin) {
   const named = await cdp.eval(`(() => {
     const tip = document.querySelector(".chart__tip strong")?.textContent.trim() ?? "";
     const cell = document.querySelector(".wm-cell.is-peek")?.getAttribute("aria-label") ?? "";
-    return { tip, cell };
+    const sample = document.querySelector(".chart__tip-sample")?.textContent.trim() ?? "";
+    // The rail's Samples section lists every sample a visible well carries, so the one the card
+    // names must be among them — and with no such section, the card has none to name.
+    const samples = [...document.querySelectorAll("details.rail__details")]
+      .find((d) => d.querySelector("summary")?.textContent.includes("Samples"));
+    return { tip, cell, sample, hasSamples: !!samples,
+             listed: !!sample && !!samples?.textContent.includes(sample) };
   })()`);
   check(
     "hovering a curve marks its own well in the grid",
     ringPeek === 1 && !!named.tip && named.cell.split(" ")[1] === named.tip,
     `${ringPeek} cells marked; tooltip "${named.tip}", cell "${named.cell}"`,
+  );
+  check(
+    "…and its hover card names the well's sample",
+    named.hasSamples ? named.listed : named.sample === "",
+    `card sample "${named.sample}", rail has a Samples section: ${named.hasSamples}`,
   );
   await hover(null);
   check("…and unmarks it on leaving", (await peeked()) === 0);

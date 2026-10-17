@@ -404,6 +404,9 @@ export interface TooltipData {
   /** The linear baseline this curve was actually corrected with (`CurveAnalysis.baselineFit`),
    * rendered as a formula (e.g. "2000 + 4c"), so a surprising Cq can be traced back to it. */
   baselineFormula?: string | null;
+  /** For `kind: "well"`: the sample the plate assigns this well ({@link PlotCurve.sample}), when
+   * it assigns one. */
+  sample?: string;
 }
 
 export interface BuildChartConfig {
@@ -1436,6 +1439,7 @@ function overlayPlugin(
                 left,
                 top,
                 cq: m.analysis?.cq,
+                sample: m.kind === "well" ? m.sample : undefined,
                 // Only for a curve the run actually quantifies (dye space — a `threshold` means a
                 // Cq was taken against it). A channel curve carries a baseline so the "Relative"
                 // view can plot it, but quoting that fit in the tooltip would read as an analysis

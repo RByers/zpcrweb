@@ -1182,10 +1182,12 @@ export function CurvesView({ zpcr, settings, onChange }: Props) {
         key: `${c.row},${c.col}|${c.dye ?? c.channel}`,
         dyeLabel: meltLabel(c),
         displayLabel: meltDisplayLabel(c),
+        sample: wellSample.get(wellKey(c.row, c.col)),
         curve: c,
       })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
+      wellSample,
       meltActive,
       available,
       meltChannels,

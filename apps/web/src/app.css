@@ -2293,6 +2293,17 @@
   margin-bottom: 6px;
   font-size: 13px;
 }
+/* The well's sample name — free text from the plate, so it gets its own line rather than a
+   cell in the numeric table, and a long name truncates instead of stretching the card. */
+.chart__tip-sample {
+  max-width: 260px;
+  margin: -2px 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ink);
+}
 .chart__tip-swatch {
   width: 9px;
   height: 9px;

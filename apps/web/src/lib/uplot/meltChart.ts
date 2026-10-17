@@ -38,6 +38,8 @@ export interface MeltPlotCurve {
   /** What to write where the line is named, when that isn't {@link dyeLabel} — see
    * `chart.ts`'s `PlotCurve.displayLabel`, which this mirrors so one rail labels both charts. */
   displayLabel?: string;
+  /** The sample the plate assigns this curve's well, when it assigns one — named in the tooltip. */
+  sample?: string;
   curve: MeltCurve;
 }
 
@@ -71,6 +73,8 @@ export interface MeltTooltipData {
   derivative: number;
   /** This curve's own melting temperature, or null where none was called. */
   tmC: number | null;
+  /** See {@link MeltPlotCurve.sample}. */
+  sample?: string;
   left: number;
   top: number;
 }
@@ -370,6 +374,7 @@ function meltOverlayPlugin(
           rfu: m.plot.curve.rfu[idx] ?? 0,
           derivative: m.plot.curve.derivative[idx] ?? 0,
           tmC: m.plot.curve.tmC,
+          sample: m.plot.sample,
           left,
           top,
         });

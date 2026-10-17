@@ -412,6 +412,9 @@ export function CurveChart({
               </span>
             )}
           </div>
+          {tip.kind === "well" && tip.sample && (
+            <div className="chart__tip-sample">{tip.sample}</div>
+          )}
           <table className="chart__tip-tbl mono">
             <tbody>
               <tr>

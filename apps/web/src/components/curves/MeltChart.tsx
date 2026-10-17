@@ -112,6 +112,7 @@ export function MeltChart({
             <strong>{tip.wellLabel}</strong>
             <span className="chart__tip-dye">{tip.dyeLabel}</span>
           </div>
+          {tip.sample && <div className="chart__tip-sample">{tip.sample}</div>}
           <table className="chart__tip-tbl mono">
             <tbody>
               <tr>
