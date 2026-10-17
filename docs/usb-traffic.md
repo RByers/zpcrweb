@@ -1,4 +1,4 @@
-# `usb-traffic.bin` — the recorded USB traffic log
+# `usb-traffic.bin` / `.usblog` — the recorded USB traffic log
 
 ## 1. What this is for
 
@@ -29,9 +29,19 @@ Implemented by `packages/core/src/usbTraffic.ts`, which is the format's only rea
 `UsbTrafficRecorder` appends, `parseUsbTrafficLog` reads back, `formatUsbTrafficLog` renders. Not
 reverse-engineered — this is our own format, so every rule below is *this library's own*.
 
+**Two names, one format.** Inside a run's `.zpcr` the log is the entry `usb-traffic.bin`. As a
+file of its own — every download (§4) — the same bytes are a **`.usblog`**, the extension the app
+opens as a file kind of its own (`fileKind.ts`'s `usblog`, Raw view only, §6). The archive entry
+keeps `.bin` because every `.zpcr` already written uses it; a standalone file gets an extension
+that says what it is, where `.bin` says nothing and nothing would offer to open it.
+`samples/heat-block.usblog` is one: a whole session that drove a heat-block run (`METHOD BLOCK`,
+three `TEMP` holds, 1:02:55) to completion and then polled an idle instrument for another hour —
+19 836 records in 792 KB.
+
 > **Note:** `.zpcr` files written before this format carry a plain-text `usb-traffic.log` entry
-> instead. Both names are recognized (`isUsbTrafficName`) and the Raw files view reads either; only
-> `usb-traffic.bin` is ever written — and only `usb-traffic.bin` is ever downloaded (§4).
+> instead. Both entry names are recognized (`isUsbTrafficName`) and the Raw files view reads
+> either; only `usb-traffic.bin` is ever written into an archive, and only the records are ever
+> downloaded, as a `.usblog` (§4).
 
 ## 2. What is stored, and what is derived
 
@@ -102,11 +112,14 @@ connected overnight can't grow without bound.
 Raw files view renders the archived copy with it, so what a reader sees on screen is the same in
 both places. It is **a rendering, never a file**: every download of a log — the console's button on
 a live session, the same button over a run's saved log, and the Raw files view's — writes the
-records themselves as `usb-traffic.bin`, because the rendering below previews a long response
-rather than spelling it out, and a log that has dropped the body of a `GETFILE` reply can't answer
-"was this transfer corrupt?", which is the question a traffic log exists for. Reading a downloaded
-log means loading it back: a `.zpcr` that carries it opens in the Raw files view, explained (§6),
-with this rendering one click away as its Text mode. One line per record, in wire order:
+records themselves as a `.usblog` (`usb-traffic.usblog`, `usbTrafficDownloadName`), because the
+rendering below previews a long response rather than spelling it out, and a log that has dropped
+the body of a `GETFILE` reply can't answer "was this transfer corrupt?", which is the question a
+traffic log exists for. Reading a downloaded log means loading it back: a `.usblog` opens on its
+own, and a `.zpcr` that carries one opens it in the Raw files view — explained either way (§6),
+with this rendering one click away as its Text mode. (The one exception is an older file's
+plain-text `usb-traffic.log`, which has no records and downloads as itself.) One line per record,
+in wire order:
 
 ```
 <iso> -> ch<n> [<len>B] <hex>[ text="…"]      a message (-> out, <- in)
@@ -165,7 +178,8 @@ printing.
 §4's rendering answers "what crossed the wire". It doesn't answer what a person reading a log
 actually asks: which request did this reply answer, what do the twenty numbers of a `STATUS?` mean,
 did that upload arrive intact, what bytes is this file made of. The Raw files view's **Decoded**
-mode does, and it is now where `usb-traffic.bin` opens. Implemented by
+mode does, and it is where `usb-traffic.bin` opens — and where a standalone `.usblog` opens too,
+in the same component (`StandaloneRawView`). Implemented by
 `packages/core/src/usbTrafficDecode.ts` (`decodeUsbTrafficLog`); the app's
 `components/raw/DecodedUsbTraffic.tsx` only lays it out.
 
@@ -201,7 +215,7 @@ description of what it does, from `usb.md` §3's vocabulary.
 
 Status polls are most of any log (10 336 of the 10 780 messages in the one committed sample) and can
 be hidden, but are shown by default: this is a raw view. The download button saves the stored
-`.bin` from this mode too, as from Text (§4).
+records, as a `.usblog`, from this mode too, as from Text (§4).
 
 > **Future:** a request that **timed out** leaves no item — `CfxDevice` drops it from its queue
 > without telling the recorder — so here it stays waiting. A late reply is then paired with it

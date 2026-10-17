@@ -84,6 +84,17 @@ export function ReportFileIcon() {
   );
 }
 
+/** A USB traffic log (`.usblog`): two opposed arrows, one each way along the wire — a record of
+ * messages going out and replies coming back, rather than anything the instrument measured. */
+export function LogFileIcon() {
+  return (
+    <Svg>
+      <path d="M2 5.5h11M10 2.8l3 2.7-3 2.7" />
+      <path d="M14 10.5H3M6 7.8l-3 2.7 3 2.7" />
+    </Svg>
+  );
+}
+
 /**
  * A file the app is holding but currently cannot read — an exclamation in a circle, drawn where
  * the kind icon would be. It replaces the kind icon rather than sitting beside it because the kind
@@ -110,6 +121,8 @@ export function FileKindIcon({ kind }: { kind: FileKind }) {
       return <ProtocolFileIcon />;
     case "report":
       return <ReportFileIcon />;
+    case "log":
+      return <LogFileIcon />;
     default:
       return <RunFileIcon />;
   }

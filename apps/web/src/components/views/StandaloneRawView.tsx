@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { hexDump, parsePltd, parsePrcl } from "@zpcrweb/core";
+import { formatUsbTrafficBytes, hexDump, parsePltd, parsePrcl } from "@zpcrweb/core";
 import { PasswordPrompt } from "../PasswordPrompt";
 import { DownloadIcon } from "../DownloadIcon";
 import { DecodedAlfFile } from "../raw/DecodedAlf";
+import { DecodedUsbTraffic } from "../raw/DecodedUsbTraffic";
 import { usePltdPassword } from "../../state/pltdPassword";
 import { downloadBytes } from "../../lib/download";
 import { looksLikeXml, XmlTreeFromString } from "../../lib/xmlTree";
@@ -14,8 +15,8 @@ const textDecoder = new TextDecoder("utf-8");
 /**
  * The "Raw files" tab for a file that *is* one file — no `Zpcr` archive to browse, so no file
  * list beside the viewer: a slimmed-down `RawFilesView`. Used by the standalone `.pltd`/
- * `.plt.csv` plates, a `.prcl`/`.prcl.txt` protocol, a `.alf` run report, and a Biomeme run, whose
- * whole run export is a single JSON document (`biomeme.md`).
+ * `.plt.csv` plates, a `.prcl`/`.prcl.txt` protocol, a `.alf` run report, a `.usblog` USB traffic
+ * log, and a Biomeme run, whose whole run export is a single JSON document (`biomeme.md`).
  *
  * `.pltd` and `.prcl` need the CFX password to decrypt into XML — the same container, so the same
  * prompt and the same tree (`zipcrypto.md`); `.plt.csv`, `.prcl.txt`, the report and the Biomeme
@@ -25,7 +26,10 @@ const textDecoder = new TextDecoder("utf-8");
  * A `.alf` also gets a **Decoded** mode, and opens on it, exactly as it does inside an archive
  * (`RawFilesView`): the report's own text is a `*`-delimited wall of numbers, so the file's raw
  * view without a decode beside it is the one place the app is *less* useful for a file it owns
- * than for the same file zipped up in a run. The other standalone kinds have no decoder to offer
+ * than for the same file zipped up in a run. A `.usblog` gets one for the same reason, and it is
+ * the same one a run's `usb-traffic.bin` gets (`DecodedUsbTraffic`); its Text is the one line per
+ * message `formatUsbTrafficBytes` renders, since the file itself is binary records with no text of
+ * its own to show. The other standalone kinds have no decoder to offer
  * here — a plate's is the Plates tab's, a protocol's the Protocol tab's — so for them the toggle
  * stays two buttons wide.
  */
@@ -38,7 +42,9 @@ export function StandaloneRawView({ file }: { file: LoadedFile }) {
   const isPrcl = file.kind === "prcl";
   const encrypted = isPltd || isPrcl;
   const isAlf = file.kind === "alf";
-  const [mode, setMode] = useState<Mode>(isAlf ? "decoded" : "text");
+  const isUsbLog = file.kind === "usblog";
+  const hasDecoded = isAlf || isUsbLog;
+  const [mode, setMode] = useState<Mode>(hasDecoded ? "decoded" : "text");
   const [limit, setLimit] = useState(4096);
   // Names the text tab for what it holds, the same way the encrypted pair's says "XML" — a Biomeme
   // run's one entry is a JSON document, and "Text" undersells it next to the Decoded views
@@ -59,10 +65,14 @@ export function StandaloneRawView({ file }: { file: LoadedFile }) {
   // The payload's XML when there is a container to open, the bytes themselves when there isn't —
   // the plain-text kinds, and the bare-text `.prcl` variant, which decodes with no XML and nothing
   // to prompt for.
-  const text =
-    !encrypted || (payload && !payload.xml && !payload.needsPassword && !payload.error)
+  // A log's text is a rendering of its records, built only when Text is actually asked for: a
+  // long session is tens of thousands of lines, and Decoded is where it opens.
+  const text = useMemo(() => {
+    if (isUsbLog) return mode === "text" ? formatUsbTrafficBytes(bytes) : "";
+    return !encrypted || (payload && !payload.xml && !payload.needsPassword && !payload.error)
       ? textDecoder.decode(bytes)
       : payload?.xml;
+  }, [isUsbLog, mode, bytes, encrypted, payload]);
   const size = bytes.length;
 
   return (
@@ -72,7 +82,7 @@ export function StandaloneRawView({ file }: { file: LoadedFile }) {
           <span className="raw__fname mono">{file.name}</span>
           <span className="raw__size mono">{size.toLocaleString()} B</span>
           <div className="segmented segmented--sm raw__modes">
-            {isAlf && (
+            {hasDecoded && (
               <button
                 className={"segmented__item" + (mode === "decoded" ? " is-active" : "")}
                 onClick={() => setMode("decoded")}
@@ -84,7 +94,9 @@ export function StandaloneRawView({ file }: { file: LoadedFile }) {
               className={"segmented__item" + (mode === "text" ? " is-active" : "")}
               onClick={() => setMode("text")}
               disabled={encrypted && !text}
-              title={encrypted ? "Decrypted XML" : ""}
+              title={
+                encrypted ? "Decrypted XML" : isUsbLog ? "The recorded messages, one line each" : ""
+              }
             >
               {textLabel}
             </button>
@@ -108,6 +120,10 @@ export function StandaloneRawView({ file }: { file: LoadedFile }) {
         {mode === "decoded" && isAlf && text ? (
           <div className="raw__decoded">
             <DecodedAlfFile text={text} />
+          </div>
+        ) : mode === "decoded" && isUsbLog ? (
+          <div className="raw__decoded">
+            <DecodedUsbTraffic bytes={bytes} />
           </div>
         ) : mode === "text" && encrypted && (payload?.needsPassword || payload?.error) ? (
           <div className="raw__decoded">

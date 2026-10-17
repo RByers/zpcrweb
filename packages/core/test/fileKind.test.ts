@@ -25,6 +25,7 @@ describe("fileKindFromName", () => {
     expect(fileKindFromName("Qualification_Plate_96.prcl")).toBe("prcl");
     expect(fileKindFromName("Gradient.prcl.txt")).toBe("prcltxt");
     expect(fileKindFromName("20260807_231326_CT019138_AGBLK1.alf")).toBe("alf");
+    expect(fileKindFromName("heat-block.usblog")).toBe("usblog");
   });
 
   it("is case-insensitive, as a file system's own names are", () => {
@@ -69,5 +70,6 @@ describe("fileKindFromName", () => {
     expect(fileCategory(fileKindFromName("a.prcl")!)).toBe("protocol");
     expect(fileCategory(fileKindFromName("a.prcl.txt")!)).toBe("protocol");
     expect(fileCategory(fileKindFromName("a.alf")!)).toBe("report");
+    expect(fileCategory(fileKindFromName("a.usblog")!)).toBe("log");
   });
 });

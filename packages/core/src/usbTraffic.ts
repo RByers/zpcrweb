@@ -33,9 +33,34 @@ export const USB_TRAFFIC_LOG_NAME = "usb-traffic.bin";
 
 /** The plain-text entry `.zpcr` files written before the binary format carry, and still read as
  * text. Never written any more, and not a download name either: every download of a log is the
- * records ({@link USB_TRAFFIC_LOG_NAME}), since the text rendering previews a long response
+ * records ({@link USB_TRAFFIC_DOWNLOAD_NAME}), since the text rendering previews a long response
  * rather than keeping it ({@link usbTrafficPreview}). */
 export const USB_TRAFFIC_TEXT_NAME = "usb-traffic.log";
+
+/** The extension a traffic log carries as a file of its own — what every download is saved as,
+ * and what the app opens as a log (`fileKind.ts`'s `usblog`). The bytes are the same records as
+ * {@link USB_TRAFFIC_LOG_NAME}; only the name differs. Inside a `.zpcr` the entry stays
+ * `usb-traffic.bin`, which every archive already written depends on; outside one, `.bin` says
+ * nothing about what a file is, so a downloaded log would be a file nothing offers to open. */
+export const USB_TRAFFIC_EXTENSION = ".usblog";
+
+/** The name a downloaded log is saved under: {@link USB_TRAFFIC_LOG_NAME}'s stem with
+ * {@link USB_TRAFFIC_EXTENSION}. */
+export const USB_TRAFFIC_DOWNLOAD_NAME = "usb-traffic" + USB_TRAFFIC_EXTENSION;
+
+/** True for a standalone log's file name — one ending in {@link USB_TRAFFIC_EXTENSION}. */
+export function isUsbLogFileName(name: string): boolean {
+  return name.toLowerCase().endsWith(USB_TRAFFIC_EXTENSION);
+}
+
+/** The name to save a binary log under: a `.usblog` stays as it is, and any other name (an
+ * archive's `usb-traffic.bin` entry, typically) keeps its stem and takes the `.usblog`
+ * extension. */
+export function usbTrafficDownloadName(name: string): string {
+  const base = name.replace(/^.*[\\/]/, "");
+  if (isUsbLogFileName(base)) return base;
+  return (base.replace(/\.[^.]*$/, "") || "usb-traffic") + USB_TRAFFIC_EXTENSION;
+}
 
 /** `"ZUSBLOG1"` — magic and version in one, checked by {@link parseUsbTrafficLog}. */
 export const USB_TRAFFIC_MAGIC = new Uint8Array([0x5a, 0x55, 0x53, 0x42, 0x4c, 0x4f, 0x47, 0x31]);

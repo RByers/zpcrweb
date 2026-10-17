@@ -26,6 +26,7 @@ const CATEGORY_TEXT: Record<FileCategory, string> = {
   plate: "Plate map",
   protocol: "Thermal protocol",
   report: "Run report",
+  log: "USB traffic log",
 };
 const ENCRYPTION_TEXT: Record<EncryptionStatus["kind"], string> = {
   none: "not encrypted",
@@ -121,7 +122,8 @@ function fileEncryptionStatus(
     return protocolFileEncryptionStatus(protocolFile, password);
   // An `.alf` report is plain text too, admitted only once `parseAlf` has read it, so there is no
   // locked or failed state to show.
-  if (f.kind === "alf") return { kind: "none" };
+  // A USB traffic log is never encrypted either, and is admitted only once its records read back.
+  if (f.kind === "alf" || f.kind === "usblog") return { kind: "none" };
   return runEncryptionStatus(run, password);
 }
 
@@ -148,7 +150,7 @@ function meta(
   protocolFile: ProtocolFileResult | undefined,
 ): string {
   // A report has no well count to report, and its own detail is its Overview.
-  if (f.kind === "alf") return "";
+  if (f.kind === "alf" || f.kind === "usblog") return "";
   // A protocol has no well count either, and no longer needs the word "proto": the chip's icon is
   // what tells the two override kinds apart at a glance in the Instrument view. A locked `.prcl`
   // still gets the padlock, for the same reason a locked `.pltd` does — the chip is where you find

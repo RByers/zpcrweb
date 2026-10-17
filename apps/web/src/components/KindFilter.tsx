@@ -31,6 +31,7 @@ export const EXTENSION_TEXT: Record<FileKind, string> = {
   prcl: "prcl",
   prcltxt: "prcl.txt",
   alf: "alf",
+  usblog: "usblog",
 };
 
 /** Count the kinds in a list, in extension order so the chips read in a stable order rather than

@@ -97,7 +97,8 @@ type FileKindName =
   | "platecsv"
   | "prcl"
   | "prcltxt"
-  | "alf";
+  | "alf"
+  | "usblog";
 
 /**
  * Where a disk-backed file actually is: which granted folder, and the path to it within that

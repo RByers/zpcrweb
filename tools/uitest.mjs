@@ -47,6 +47,8 @@ const BIOMEME_MELT = join(REPO, "samples/biomeme-2025-10-15-melt.bmrun");
 const MELT_ZPCR = join(REPO, "samples/20230829_135443_CT019138_SINGLE_STEP_.zpcr");
 /** The one sample carrying a `usb-traffic.bin` — the session that drove that run. */
 const TRAFFIC_ZPCR = join(REPO, "samples/20260807-YouSeq_RT_-_S56.zpcr");
+/** A traffic log on its own, as the app downloads one: a whole heat-block session. */
+const USBLOG = join(REPO, "samples/heat-block.usblog");
 /** The run whose `.pcrd` persists a hand-set FAM threshold — see {@link persistedThresholdChecks}. */
 const RVP_PCRD = join(REPO, "samples/20260726_S183-S185_RVP.pcrd");
 const EXAMPLE = "20260726_S183-S185_RVP.zpcr";
@@ -488,6 +490,83 @@ async function reportFileChecks(chrome, origin) {
     `(document.querySelector(".raw__dump")?.textContent ?? "").slice(0, 120)`,
   );
   check("…and its Text mode still shows the report's own bytes", raw.includes("AGBLK1*admin*"), raw);
+  cdp.close();
+}
+
+/**
+ * A standalone `.usblog` — a USB traffic log downloaded from the app — opens as a file of its own.
+ *
+ * The sample is a real session: a heat-block run (`METHOD BLOCK`, three `TEMP` holds) driven to
+ * completion, then an hour of idle polling. A log is not a run, plate, protocol or report, so the
+ * Raw tab is all it has, and that tab has to be the same reading of it a run's `usb-traffic.bin`
+ * gets: Decoded first (every item, checked against core's own decode of the file), the
+ * one-line-per-message Text, and a download that hands back the very bytes that were loaded.
+ */
+async function usbLogFileChecks(chrome, origin) {
+  console.log("\na standalone .usblog USB traffic log");
+  const cdp = await openPage(chrome.base, origin);
+  await emptyReload(cdp, origin);
+  const { decodeUsbTrafficLog } = await import("../packages/core/dist/index.js");
+  const bytes = new Uint8Array(readFileSync(USBLOG));
+  const want = decodeUsbTrafficLog(bytes);
+  await loadFile(cdp, USBLOG);
+  await waitFor(() => cdp.eval(`document.querySelectorAll(".filebar .filechip").length === 1`), {
+    what: "the log's chip",
+  });
+
+  const tabs = await cdp
+    .eval(
+      `JSON.stringify(Object.fromEntries([...document.querySelectorAll('.viewbar [role="tab"]')]
+         .map((b) => [b.textContent.trim(), !b.disabled])))`,
+    )
+    .then(JSON.parse);
+  check(
+    "Only Raw is enabled — a log has no run, plate or protocol for the other tabs",
+    tabs.Raw === true &&
+      tabs.Overview === false &&
+      tabs.Protocol === false &&
+      tabs.Curves === false &&
+      tabs.Plates === false,
+    JSON.stringify(tabs),
+  );
+  const landed = await tabBecomes(cdp, "Raw");
+  check("it opens on Raw", landed === "Raw", landed);
+
+  const count = await waitValue(
+    () => cdp.eval(`document.querySelector('.usblog .runlog__count')?.textContent.trim() ?? null`),
+    (v) => v !== null,
+    { what: "the decoded log's item count" },
+  );
+  const mode = await cdp.eval(`document.querySelector('.raw__modes .is-active')?.textContent.trim()`);
+  const total = want.items.length.toLocaleString("en-US");
+  check(
+    "…in Decoded mode, one row per item of the file",
+    mode === "Decoded" && count === `${total} / ${total} items`,
+    `mode=${mode}, ${count} vs ${total}`,
+  );
+
+  await clickButton(cdp, "Text");
+  const text = await waitValue(
+    () => cdp.eval(`(document.querySelector(".raw__dump")?.textContent ?? "")`),
+    (v) => v !== "",
+    { what: "the log's text rendering" },
+  );
+  check(
+    "…and Text renders the records one line per message, the run's protocol among them",
+    text.startsWith("2026-10-17T19:16:15.086Z -> ch1 [7B]") &&
+      text.includes('text="TEMP 42.0,2700"') &&
+      text.includes('text="RemoteRun '),
+    text.slice(0, 120),
+  );
+
+  await captureDownloads(cdp);
+  await cdp.eval(`document.querySelector('.raw__download').click(), undefined`);
+  const got = await nextDownload(cdp, "the log download to fire");
+  check(
+    "…and its download is the file as loaded, under its own name",
+    got?.name === "heat-block.usblog" && got?.size === bytes.length && got?.hash === fnv(bytes),
+    `${got?.name}, ${got?.size} B vs ${bytes.length} B`,
+  );
   cdp.close();
 }
 
@@ -2546,6 +2625,50 @@ async function xmlViewChecks(chrome, origin, pw) {
   solo.close();
 }
 
+/** FNV-1a over the bytes — a short value that still changes if any byte does. */
+function fnv(bytes) {
+  let h = 0x811c9dc5;
+  for (const b of bytes) h = Math.imul(h ^ b, 0x01000193) >>> 0;
+  return h;
+}
+
+/**
+ * Intercept the page's downloads: each click on an `a[download]` is cancelled and its blob read
+ * back into `window.__dl` as `{ name, size, hash }` ({@link fnv} of the bytes). See
+ * `rawHexDownloadChecks` for why the read is a synchronous XHR.
+ */
+async function captureDownloads(cdp) {
+  await cdp.eval(`(() => {
+    window.__dl = null;
+    document.addEventListener('click', (e) => {
+      const a = e.target.closest?.('a[download]');
+      if (!a) return;
+      e.preventDefault();
+      const x = new XMLHttpRequest();
+      x.open('GET', a.href, false);
+      x.overrideMimeType('text/plain; charset=x-user-defined');
+      x.send();
+      let h = 0x811c9dc5;
+      for (let i = 0; i < x.responseText.length; i++) {
+        h = Math.imul(h ^ (x.responseText.charCodeAt(i) & 0xff), 0x01000193) >>> 0;
+      }
+      window.__dl = { name: a.download, size: x.responseText.length, hash: h };
+    }, true);
+    return undefined;
+  })()`);
+}
+
+/** The download {@link captureDownloads} caught, waiting for it to fire; cleared for the next. */
+async function nextDownload(cdp, what) {
+  const got = await waitValue(
+    () => cdp.eval(`JSON.stringify(window.__dl)`).then((s) => JSON.parse(s ?? "null")),
+    (v) => v !== null,
+    { what },
+  );
+  await cdp.eval(`window.__dl = null, undefined`);
+  return got;
+}
+
 /**
  * The raw viewer's download button in **Hex** mode: the entry's stored bytes, verbatim, under the
  * entry's own name (`components/views/RawFilesView.tsx`). The other two modes download something
@@ -2573,31 +2696,7 @@ async function rawHexDownloadChecks(chrome, origin) {
   // A `.Dcal`: binary, so Hex is its default mode, and big enough that a truncated download shows.
   const entry = Object.keys(files).find((n) => /\.Dcal$/i.test(n));
   const want = files[entry];
-  /** FNV-1a over the bytes — a short value that still changes if any byte does. */
-  const fnv = (bytes) => {
-    let h = 0x811c9dc5;
-    for (const b of bytes) h = Math.imul(h ^ b, 0x01000193) >>> 0;
-    return h;
-  };
-
-  await cdp.eval(`(() => {
-    window.__dl = null;
-    document.addEventListener('click', (e) => {
-      const a = e.target.closest?.('a[download]');
-      if (!a) return;
-      e.preventDefault();
-      const x = new XMLHttpRequest();
-      x.open('GET', a.href, false);
-      x.overrideMimeType('text/plain; charset=x-user-defined');
-      x.send();
-      let h = 0x811c9dc5;
-      for (let i = 0; i < x.responseText.length; i++) {
-        h = Math.imul(h ^ (x.responseText.charCodeAt(i) & 0xff), 0x01000193) >>> 0;
-      }
-      window.__dl = { name: a.download, size: x.responseText.length, hash: h };
-    }, true);
-    return undefined;
-  })()`);
+  await captureDownloads(cdp);
 
   await waitFor(
     () =>
@@ -2636,11 +2735,7 @@ async function rawHexDownloadChecks(chrome, origin) {
   check("the download button is live in Hex mode", disabled === false, `disabled=${disabled}`);
 
   await cdp.eval(`document.querySelector('.raw__download').click(), undefined`);
-  const got = await waitValue(
-    () => cdp.eval(`JSON.stringify(window.__dl)`).then((s) => JSON.parse(s ?? "null")),
-    (v) => v !== null,
-    { what: "the hex download to fire" },
-  );
+  const got = await nextDownload(cdp, "the hex download to fire");
   check(
     "Hex downloads the entry's bytes, all of them and unchanged",
     got?.size === want.length && got?.hash === fnv(want),
@@ -2747,6 +2842,19 @@ async function usbTrafficViewChecks(chrome, origin) {
     `!!document.querySelector('[data-item="${reply.meaning.replyTo}"]')?.classList.contains('is-open')`,
   );
   check("…and leads to the request it answers", opened === 2 && requestOpen, `open: ${opened}`);
+
+  // The download is the stored records, from Decoded as from any mode — but saved as a `.usblog`,
+  // the extension the app opens as a log, not under the archive's `.bin` entry name.
+  await captureDownloads(cdp);
+  await cdp.eval(`document.querySelector('.raw__download').click(), undefined`);
+  const got = await nextDownload(cdp, "the traffic log download to fire");
+  check(
+    "Downloading the traffic log saves its records unchanged, as usb-traffic.usblog",
+    got?.name === "usb-traffic.usblog" &&
+      got?.size === files[entry].length &&
+      got?.hash === fnv(files[entry]),
+    `${got?.name}, ${got?.size} B vs ${files[entry].length} B`,
+  );
   cdp.close();
 }
 
@@ -8424,6 +8532,7 @@ async function main() {
     await incompleteRunChecks(chrome, origin);
     await noPlateReadRunChecks(chrome, origin);
     await reportFileChecks(chrome, origin);
+    await usbLogFileChecks(chrome, origin);
     await prclFileChecks(chrome, origin, pw);
     await explodedStorageChecks(chrome, origin);
     await experimentNameChecks(chrome, origin);

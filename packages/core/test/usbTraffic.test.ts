@@ -14,7 +14,10 @@ import {
   formatUsbTrafficLog,
   isUsbTrafficLog,
   isUsbTrafficName,
+  isUsbLogFileName,
   parseUsbTrafficLog,
+  usbTrafficDownloadName,
+  USB_TRAFFIC_DOWNLOAD_NAME,
   usbTrafficText,
   type UsbTrafficMessage,
   USB_PREVIEW_UNITS,
@@ -229,6 +232,18 @@ describe("usb traffic log — round trip", () => {
     expect(isUsbTrafficName("usb-traffic.bin")).toBe(true);
     expect(isUsbTrafficName("usb-traffic.log")).toBe(true); // pre-binary `.zpcr` files
     expect(isUsbTrafficName("runlog.xml")).toBe(false);
+  });
+
+  // Inside a `.zpcr` the records are `usb-traffic.bin`; as a file of their own they are a
+  // `.usblog`, which is the name the app opens as a log.
+  it("downloads a log as a .usblog, whatever it was stored as", () => {
+    expect(USB_TRAFFIC_DOWNLOAD_NAME).toBe("usb-traffic.usblog");
+    expect(usbTrafficDownloadName("usb-traffic.bin")).toBe("usb-traffic.usblog");
+    expect(usbTrafficDownloadName("run/usb-traffic.bin")).toBe("usb-traffic.usblog");
+    expect(usbTrafficDownloadName("heat-block.usblog")).toBe("heat-block.usblog");
+    expect(usbTrafficDownloadName("HEAT.USBLOG")).toBe("HEAT.USBLOG");
+    expect(isUsbLogFileName("heat-block.usblog")).toBe(true);
+    expect(isUsbLogFileName("usb-traffic.bin")).toBe(false);
   });
 });
 

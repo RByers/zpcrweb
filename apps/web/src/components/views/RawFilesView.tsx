@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import {
   ZPCRWEB_SETTINGS_NAME,
   formatUsbTrafficBytes,
+  usbTrafficDownloadName,
   formatZpcrwebSettings,
   hexDump,
   isUsbTrafficName,
@@ -204,16 +205,21 @@ export function RawFilesView({ zpcr, settings }: { zpcr: Zpcr; settings: FileSet
     mode === "decoded" ? hasDecoded : mode === "hex" ? selected !== "" : textDownload !== null;
 
   const handleDownload = () => {
-    if (mode === "hex" || isTrafficLog) {
+    if (isTrafficLog) {
+      // The traffic log saves its stored bytes from every mode: its text rendering previews every
+      // long response (`usbTrafficPreview`), so saving that would drop the payloads a log exists
+      // to keep, and the decoded view is an explanation, not a table worth a CSV. The records are
+      // the complete log, and loading them back into the app is how it is read — which is why
+      // they leave as a `.usblog` rather than under the entry's `.bin` name: that is the
+      // extension the app opens as a log, where a bare `.bin` is nothing it would offer to.
+      downloadBytes(usbTrafficDownloadName(selected), zpcr.archive.bytes(selected));
+      return;
+    }
+    if (mode === "hex") {
       // Hex shows the entry's stored bytes, so the download is those bytes under the entry's own
       // name — no re-encoding, no extension swap, whatever the archive holds. `zpcrweb.json` is
       // the one entry whose bytes are synthesized from live state rather than read (see
       // `liveSettingsText`), and the download matches what the dump on screen shows.
-      //
-      // The traffic log does the same from Text and Decoded mode: its text rendering previews
-      // every long response (`usbTrafficPreview`), so saving it would drop the payloads a log
-      // exists to keep, and the decoded view is an explanation, not a table worth a CSV. The
-      // `.bin` is the complete record, and loading it back into the app is how it is read.
       downloadBytes(selected, isSettings ? settingsBytes : zpcr.archive.bytes(selected));
       return;
     }

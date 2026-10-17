@@ -82,6 +82,11 @@ const PROTOCOL_VIEWS = ["overview", "protocol", "raw"] as const;
  *
  * A report is what a thermal-only run produces instead of a `.zpcr` (`state/useRunWatch.ts`). */
 const REPORT_VIEWS = ["overview", "protocol", "raw"] as const;
+/** A `.usblog` USB traffic recording is this app's own record of a session at the instrument, not
+ * anything the instrument made: no run, plate or protocol to show, only the log itself. So Raw is
+ * its one tab, and {@link StandaloneRawView} opens it decoded — every message explained — the same
+ * as the `usb-traffic.bin` inside a run's `.zpcr`. */
+const LOG_VIEWS = ["raw"] as const;
 
 /** A `.pltd`/`.plt.csv` uploaded on its own, rather than a run — only these three tabs apply. */
 const isStandaloneKind = (kind: string) => kind === "pltd" || kind === "platecsv";
@@ -114,6 +119,7 @@ function enabledViewsFor(kind: string, zpcr?: Zpcr | null): readonly ViewId[] {
   if (kind === "biomeme") return BIOMEME_VIEWS;
   if (isProtocolKind(kind)) return PROTOCOL_VIEWS;
   if (kind === "alf") return REPORT_VIEWS;
+  if (kind === "usblog") return LOG_VIEWS;
   if (!zpcr) return [];
   // Instrument isn't here: it is not a lens on this file, or on any file (see `ViewBar`). Which
   // experiment it would *start* is asked in the view itself — `instrumentExperiment` below.
@@ -124,7 +130,7 @@ function enabledViewsFor(kind: string, zpcr?: Zpcr | null): readonly ViewId[] {
  * Where "go and look at this file" lands, per **category** of file rather than per encoding: a run
  * opens on its amplification curves, a plate on the plate map, a protocol on the protocol, and a
  * run report on the protocol it records. That is the thing each file is *for* — the view someone
- * opening it came to see — and asking `fileCategory` rather than listing seven encodings means a
+ * opening it came to see — and asking `fileCategory` rather than listing every encoding means a
  * new encoding of an existing category needs nothing here.
  *
  * Overview is the fallback rather than the answer. The preferred view has to be one this
@@ -137,6 +143,7 @@ const CATEGORY_VIEW: Record<FileCategory, ViewId> = {
   plate: "plates",
   protocol: "protocol",
   report: "protocol",
+  log: "raw",
 };
 
 function defaultViewFor(kind: string, zpcr?: Zpcr | null): ViewId {
@@ -931,13 +938,12 @@ export function App() {
   const isStandalonePlate = !!active && isStandaloneKind(active.kind);
   const isStandaloneProtocol = isProtocolKind(active?.kind ?? "");
   const isStandaloneReport = active?.kind === "alf";
-  const zpcr =
-    isStandalonePlate || isStandaloneProtocol || isStandaloneReport
-      ? null
-      : activeRun?.zpcr ?? null;
+  const isStandaloneLog = active?.kind === "usblog";
+  const isStandaloneFile =
+    isStandalonePlate || isStandaloneProtocol || isStandaloneReport || isStandaloneLog;
+  const zpcr = isStandaloneFile ? null : activeRun?.zpcr ?? null;
   /** The run is here but not open yet: the password prompt, or a decode that failed. */
-  const gated =
-    !!active && !zpcr && !isStandalonePlate && !isStandaloneProtocol && !isStandaloneReport;
+  const gated = !!active && !zpcr && !isStandaloneFile;
   /**
    * What the view bar enables. Three cases collapse to the same empty answer, because they are
    * the same fact — no tab has a file to be a lens on:
@@ -1215,6 +1221,8 @@ export function App() {
             )}
             {view === "raw" && <StandaloneRawView key={active.name} file={active} />}
           </>
+        ) : isStandaloneLog ? (
+          view === "raw" && <StandaloneRawView key={active.name} file={active} />
         ) : !zpcr ? (
           <div className="app__gate">
             {activeRun?.needsPassword && (

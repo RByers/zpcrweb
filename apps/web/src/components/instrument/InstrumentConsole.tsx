@@ -9,8 +9,8 @@
  *
  * **Watching, recording and saving are three things.** What scrolls past here is a capped,
  * poll-filtered window. The *recording* behind it is unconditional and complete — core's
- * `UsbTrafficRecorder` (`usb-traffic.md`), which is what the download button writes out, as the
- * same `usb-traffic.bin` a run's file carries — so a problem noticed after the fact is still
+ * `UsbTrafficRecorder` (`usb-traffic.md`), which is what the download button writes out, as a
+ * `.usblog` holding the same records a run's file carries — so a problem noticed after the fact is still
  * recoverable, with every byte of every transfer. The only choice on offer is "save
  * log": whether a finished run's `.zpcr` carries that record, since that copy is the one that
  * outlives the session (see `useCfxDevice`'s `setSaveLog`).
@@ -33,7 +33,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DownloadIcon } from "../DownloadIcon";
 import { downloadBytes } from "../../lib/download";
-import { USB_TRAFFIC_LOG_NAME } from "@zpcrweb/core";
+import { USB_TRAFFIC_DOWNLOAD_NAME, isUsbTrafficLog, usbTrafficDownloadName } from "@zpcrweb/core";
 import type { CfxDeviceHandle } from "../../state/useCfxDevice";
 
 /** A traffic log saved inside a file — what the console shows in place of live traffic. */
@@ -41,7 +41,8 @@ export interface SavedTrafficLog {
   /** The experiment it belongs to, for the title. */
   name: string;
   /** The archive entry it is stored under — `usb-traffic.bin`, or an older file's plain-text
-   * `usb-traffic.log` — which is the name the download saves it as. */
+   * `usb-traffic.log`. The download keeps a plain-text log's name and saves the binary records as
+   * a `.usblog`. */
   entry: string;
   /** The entry's stored bytes, verbatim: what the download button writes. */
   bytes: () => Uint8Array;
@@ -87,11 +88,17 @@ export function InstrumentConsole({
   // of this button is a complete log for decoding, not a copy of whatever the console happens to
   // be showing. The stored records, not their text: the text rendering previews a long response
   // (`usbTrafficPreview`, the same cut the lines above use), so a text download could never show
-  // what a `GETFILE` reply actually carried. The `.bin` is what a run's `.zpcr` holds, and loading
-  // it back is how it gets read — the Raw files view renders it one line per message.
-  const downloadLog = () => downloadBytes(USB_TRAFFIC_LOG_NAME, instrument.trafficLogBytes());
-  // A saved log downloads the file's own entry, verbatim and under its own name.
-  const downloadSaved = () => saved && downloadBytes(saved.entry, saved.bytes());
+  // what a `GETFILE` reply actually carried. Saved as a `.usblog` — the same records a run's
+  // `.zpcr` holds as `usb-traffic.bin`, under the extension the app opens as a log, so loading it
+  // back is how it gets read: its Raw view explains every message.
+  const downloadLog = () => downloadBytes(USB_TRAFFIC_DOWNLOAD_NAME, instrument.trafficLogBytes());
+  // A saved log downloads the file's own entry, verbatim: the binary records as a `.usblog`, like
+  // the live log, and an older file's plain-text `usb-traffic.log` under its own name.
+  const downloadSaved = () => {
+    if (!saved) return;
+    const bytes = saved.bytes();
+    downloadBytes(isUsbTrafficLog(bytes) ? usbTrafficDownloadName(saved.entry) : saved.entry, bytes);
+  };
 
   const downloadButton = (
     <button

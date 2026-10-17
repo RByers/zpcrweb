@@ -4,11 +4,12 @@ The web app (`@zpcrweb/web`) is a browser UI over [`@zpcrweb/core`](../../packag
 holds a set of **open files** — `.zpcr`, `.pcrd`, a Biomeme run export (`.bmrun`, see "A third
 format: Biomeme" below), a standalone plate file (`.pltd` or zpcrweb's own `.plt.csv`, see
 "Standalone plate entries and attach" below), a thermal protocol (`.prcl.txt`) or an instrument run
-report (`.alf`, see "A run report on its own" below) — **selects exactly one** of them, and explores
+report (`.alf`, see "A run report on its own" below) or a USB traffic log (`.usblog`, see "A USB
+traffic log on its own" below) — **selects exactly one** of them, and explores
 it through up to seven views: Overview, Protocol, Curves, Plates, Reference, Calibration and Raw (a
 standalone plate file only gets Overview, Plates and Raw; a standalone protocol file only Overview,
-Protocol and Raw; a run report only Overview and Raw; a Biomeme run only Overview, Protocol, Curves,
-Plates and Raw — see below). Two further tabs are about no file at all: **Files**, the open files
+Protocol and Raw; a run report only Overview, Protocol and Raw; a USB traffic log only Raw; a
+Biomeme run only Overview, Protocol, Curves, Plates and Raw — see below). Two further tabs are about no file at all: **Files**, the open files
 and the folders — the ones granted on disk, plus the app's own bundled `samples` — and
 **Instrument**, a live cycler over USB.
 
@@ -473,7 +474,7 @@ It enables **three** tabs, `["overview","protocol","raw"]`:
   `executed` set and heads it *Thermal protocol as executed*. Not editable — a report is a record.
   Below it, the same **Thermal profile as run** section a `.zpcr` gets, since the report is exactly
   what that section plots.
-- **Raw** (`StandaloneRawView`, shared with `.pltd`/`.plt.csv`/`.prcl.txt`/Biomeme) — the report's
+- **Raw** (`StandaloneRawView`, shared with `.pltd`/`.plt.csv`/`.prcl.txt`/`.usblog`/Biomeme) — the report's
   own text, which is already plain UTF-8.
 
 The report is parsed once, in `App.tsx` (`activeReport`), and handed to both views: Overview and
@@ -482,6 +483,20 @@ Protocol read the same fields, and parsing it twice is how the two would drift.
 Reports arrive two ways: dropped in like any other file, or collected from the instrument at the
 end of a **thermal-only run**, which produces one instead of a `.zpcr` (core's `runFollower.ts`). Either way it is an ordinary file of the user's from that moment — in the bar, in
 the catalog, in IndexedDB, renameable and deletable like any other.
+
+## A USB traffic log on its own
+
+A `.usblog` is the app's own recording of a USB session (`usb-traffic.md`) — the same records a run's
+`.zpcr` carries as `usb-traffic.bin`, saved under the extension every log download now uses
+(`usbTrafficDownloadName`: the Instrument console's button, live or over a saved log, and the Raw
+files view's). `LoadedFile.kind === "usblog"`, `fileCategory` **`log`**: not the instrument's at
+all, and holding no run, plate or protocol, so `LOG_VIEWS` is `["raw"]` alone and opening one lands
+there. The store admits it only once `parseUsbTrafficLog` has read it back.
+
+**Raw** is `StandaloneRawView` with the same three modes the archive's entry gets in `RawFilesView`:
+**Decoded** (`DecodedUsbTraffic`, where it opens — every message explained), **Text** (the one line
+per message of `formatUsbTrafficBytes`, built only when asked for) and **Hex**. Its download is the
+file as loaded. The chip carries the two-arrow `LogFileIcon` and no badge.
 
 ### One Protocol view (`ProtocolView`)
 
@@ -856,8 +871,8 @@ meant the same file answered "is this safe?" differently depending on where you 
 
 Clicking a **row** anywhere else selects the file and lands on **that kind of file's own view** —
 `App.tsx`'s `defaultViewFor`, keyed on core's `fileCategory`: a run opens on Curves, a plate on
-Plates, a protocol on Protocol, and an `.alf` report on Protocol (the protocol it records, with the
-wall-clock profile of what it cost). That is what each file is *for*, and the same destination a
+Plates, a protocol on Protocol, an `.alf` report on Protocol (the protocol it records, with the
+wall-clock profile of what it cost), and a `.usblog` on Raw, the only view it has. That is what each file is *for*, and the same destination a
 double-click in the folder list below goes to, so one gesture-independent rule answers "go look at
 this file" everywhere. Overview is the fallback rather than the answer: the preferred view has to be
 one this file actually supports, so a run still recording — no plate reads, no Curves — lands on its

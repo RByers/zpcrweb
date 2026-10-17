@@ -1,8 +1,9 @@
 /**
  * What a file *is*, as opposed to how it is encoded.
  *
- * This library reads seven file formats, but they are only four kinds of thing: a whole **run**, a
- * **plate** map, a thermal **protocol**, or a **report** of a run that happened. Three of those have
+ * This library reads nine file formats, but they are only five kinds of thing: a whole **run**, a
+ * **plate** map, a thermal **protocol**, a **report** of a run that happened, or a USB traffic
+ * **log**. Three of those have
  * more than one encoding — a run arrives as a `.zpcr`, a `.pcrd` or a Biomeme `.bmrun`; a plate as
  * an encrypted `.pltd` or a plain-text `.plt.csv`; a protocol as an encrypted `.prcl` or this
  * project's plain-text `.prcl.txt` — and which encoding it came in is, for most purposes, an
@@ -17,6 +18,10 @@
  * `usb.md` §7.10). Categorising it as a run would offer it everywhere a run belongs, and every one
  * of those places would then find it empty.
  *
+ * A **log** is not the instrument's at all: a `.usblog` is this app's own recording of the USB
+ * traffic of a session it drove (`usb-traffic.md`) — what crossed the wire, not what the run
+ * measured. It has no plate, protocol or results to offer, only its raw view.
+ *
  * **Each kind is one encoding, named after that encoding**, which is why there is no bare `plate`
  * or `protocol` kind: the category is the axis that abstracts over encodings, and {@link
  * fileCategory} is how a consumer gets to it. The corollary is that a kind exists only once
@@ -26,7 +31,7 @@
  *
  * The format docs, one per encoding: `zpcr` → `ARCHITECTURE.md`, `pcrd` → `pcrd.md`, `biomeme` →
  * `biomeme.md`, `pltd` → `pltd.md`, `platecsv` → `pltcsv.md`, `prcl` → `prcl.md`, `prcltxt` →
- * `prcl.md` §3.1, `alf` → `alf.md`.
+ * `prcl.md` §3.1, `alf` → `alf.md`, `usblog` → `usb-traffic.md`.
  *
  * {@link SUPPORTED_EXTENSIONS} is the other half of the same idea: the file *names* worth offering
  * to a decoder, kept here so a directory listing, a file picker and the loader all agree on what
@@ -36,7 +41,7 @@
 /** One accepted encoding. `platecsv` is a `.plt.csv` plate table — the only CSV this app reads, so
  * a plain `.csv` is tried as one too; `prcl` is Bio-Rad's own protocol file (an encrypted container,
  * or the bare-text variant of `prcl.md` §1.1) and `prcltxt` this project's plain-text run definition;
- * `alf` is an instrument run report. */
+ * `alf` is an instrument run report; `usblog` is this app's USB traffic recording. */
 export type FileKind =
   | "zpcr"
   | "pcrd"
@@ -45,11 +50,12 @@ export type FileKind =
   | "platecsv"
   | "prcl"
   | "prcltxt"
-  | "alf";
+  | "alf"
+  | "usblog";
 
 /** What the file describes, independent of encoding. A run carries the plate and protocol halves;
- * a report carries none of them. */
-export type FileCategory = "run" | "plate" | "protocol" | "report";
+ * a report and a log carry none of them. */
+export type FileCategory = "run" | "plate" | "protocol" | "report" | "log";
 
 const CATEGORY: Record<FileKind, FileCategory> = {
   zpcr: "run",
@@ -60,6 +66,7 @@ const CATEGORY: Record<FileKind, FileCategory> = {
   prcl: "protocol",
   prcltxt: "protocol",
   alf: "report",
+  usblog: "log",
 };
 
 /** The category a kind belongs to — the one place the encoding→thing mapping is written down. */
@@ -72,6 +79,7 @@ const CATEGORY_LABEL: Record<FileCategory, string> = {
   plate: "Plate",
   protocol: "Protocol",
   report: "Report",
+  log: "Log",
 };
 
 /** What each encoding actually is, in a few words — the second half of {@link fileKindDescription},
@@ -86,6 +94,7 @@ const DESCRIPTION: Record<FileKind, string> = {
   prcl: "Bio-Rad format",
   prcltxt: "Bio-Rad CFX run definition, plain text",
   alf: "Bio-Rad CFX run report",
+  usblog: "zpcrweb USB traffic recording",
 };
 
 /** A one-line, human-facing description of a file's format — `"<Category>: <what it is>"`, e.g.
@@ -119,6 +128,7 @@ export const SUPPORTED_EXTENSIONS: readonly string[] = [
   ".prcl",
   ".txt",
   ".alf",
+  ".usblog",
 ];
 
 /** Whether a file name ends in one of {@link SUPPORTED_EXTENSIONS}, case-insensitively. */
@@ -141,6 +151,7 @@ const KIND_BY_EXTENSION: readonly (readonly [string, FileKind])[] = [
   [".prcl", "prcl"],
   [".txt", "prcltxt"],
   [".alf", "alf"],
+  [".usblog", "usblog"],
 ];
 
 /**

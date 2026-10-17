@@ -10,6 +10,8 @@ import {
   formatRunDefinitionText,
   hasZpcrwebSettings,
   isAlfName,
+  isUsbLogFileName,
+  parseUsbTrafficLog,
   isPrclName,
   markExperimentBegun,
   matchesSupportedExtension,
@@ -922,6 +924,7 @@ function fileKind(name: string, bytes?: Uint8Array): FileKind | null {
   if (/\.bmrun$/i.test(name)) return "biomeme";
   if (isPrclName(name)) return "prcl";
   if (isAlfName(name)) return "alf";
+  if (isUsbLogFileName(name)) return "usblog";
   // `.txt` is far too generic an extension to route on, so it is admitted only when the content
   // really is a run definition (`prcl.md` §3.1), unlike every extension above, which names its
   // format. That also lets an instrument's own `ProtocolRunDefinition.txt` in unrenamed.
@@ -966,7 +969,7 @@ function decodeFile(name: string, bytes: Uint8Array): { kind: FileKind; content:
         ? // The name got this far, so say what was wrong with the *content* rather than repeating
           // the extension list — a `.txt` is only ever rejected for that.
           "not a thermal protocol (.prcl.txt)"
-        : "not a .zpcr, .pcrd, .pltd, .csv, .prcl, .prcl.txt, .alf or .bmrun file",
+        : "not a .zpcr, .pcrd, .pltd, .csv, .prcl, .prcl.txt, .alf, .bmrun or .usblog file",
     );
   }
   if (kind === "zpcr" || kind === "pcrd" || kind === "biomeme") {
@@ -992,6 +995,9 @@ function decodeFile(name: string, bytes: Uint8Array): { kind: FileKind; content:
   // A report is validated by parsing it, the same as every binary format above: an `.alf` that
   // doesn't decode is not a report this app can show anything of.
   else if (kind === "alf") parseAlf(new TextDecoder().decode(bytes));
+  // A USB traffic log likewise: `parseUsbTrafficLog` throws on a bad magic or a truncated record,
+  // and a log that doesn't read back has nothing for its one view to show.
+  else if (kind === "usblog") parseUsbTrafficLog(bytes);
   else parsePlateCsv(new TextDecoder().decode(bytes));
   return { kind, content: plainContent(bytes) };
 }

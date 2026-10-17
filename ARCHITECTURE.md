@@ -484,7 +484,9 @@ arrive rather than from stored records, stops a payload in the same place. Besid
 mode: every byte attributed to its item and field, each reply paired with the request it answers
 the way `CfxDevice` pairs them, and each payload read with the client's own parsers (`STATUS?`'s
 fields, download sizes and upload checksums checked) — [`usb-traffic.md`](./docs/usb-traffic.md)
-§6.
+§6. Every download of a log is the records under a `.usblog` name rather than the entry's `.bin`
+(`usbTrafficDownloadName`), and `.usblog` is a file kind of its own (`fileKind.ts`, category `log`),
+so a downloaded log opens straight back into the app.
 
 ### Did the run finish? Count its reads (`runCompleteness`)
 
