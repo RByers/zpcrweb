@@ -392,8 +392,8 @@
   border-color: var(--neon-cyan);
   box-shadow: 0 0 0 1px var(--neon-cyan-dim), 0 0 16px var(--neon-cyan-dim);
 }
-/* A run that is still being written to by an instrument — `begun` present, `ended` absent among
-   its own archive entries (see core's `runProgressFromNames`). The bar's chips are otherwise flat
+/* The run on the block right now — the run follower's running file (`FileBar`'s `runningId`), so
+   never more than one chip and only with an instrument connected. The bar's chips are otherwise flat
    against the page, so a lit background is the one thing here that says "this file is not
    finished"; it breathes slowly rather than sitting static, because the distinction it draws is
    that the file is *changing*. Selection and staging still win on the border, which is what those
@@ -514,6 +514,15 @@
    easily confused (both hold fewer reads than their protocol asks for) so they have to read as
    different states at a glance. Magenta, the app's instrument accent: this file is on its way *to*
    an instrument, where an incomplete run is one that came back from one having gone wrong. */
+/* A run whose markers say it began and never ended, but which no connected instrument is running
+   (`FileBar`'s `inProgressIds` minus `runningId`). Amber and static: unlike INCOMPLETE it isn't
+   known to have gone wrong, and unlike the running glow nothing is known to be changing it. */
+.filechip__date--unfinished {
+  color: var(--warn);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
 .filechip__date--pending {
   color: var(--neon-magenta);
   font-weight: 600;
@@ -1296,6 +1305,29 @@
   margin-top: 6px;
   border-radius: 50%;
   background: var(--danger);
+}
+
+/* A run that began and never ended but that no connected instrument is running (see
+   `OverviewView`'s UnfinishedBanner). Same shape again, in the amber of the chip's UNFINISHED: not
+   known to have gone wrong, not known to be changing. Nothing animates. */
+.overview__unfinished {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.overview__unfinishedmark {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--warn);
 }
 
 /* An experiment that hasn't been run yet (see `OverviewView`'s PendingBanner). Same shape as the

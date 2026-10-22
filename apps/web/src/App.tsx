@@ -990,6 +990,7 @@ export function App() {
         activeName={store.activeName}
         modifiedIds={store.modifiedIds}
         inProgressIds={store.inProgressIds}
+        runningId={runningFileName}
         incompleteIds={store.incompleteIds}
         pendingIds={store.pendingIds}
         onSelect={selectFile}
@@ -1256,6 +1257,7 @@ export function App() {
                 // `analysisPersist.ts`'s `resolve`.
                 namePersists={active.kind === "zpcr"}
                 pending={isPendingExperiment(active.kind, zpcr)}
+                isRunningFile={active.name === runningFileName}
                 plateSources={plateAttachSources}
                 protocolSources={protocolAttachSources}
                 onAttachPlate={(file) => void store.attachPlate(active.name, file)}

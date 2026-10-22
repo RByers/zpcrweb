@@ -134,11 +134,14 @@ function useStart({
   plan,
   instrument,
   onStart,
+  isRunningFile,
 }: {
   experiment: InstrumentExperiment | null;
   plan: RunPlan | null;
   instrument: CfxDeviceHandle;
   onStart: (plan: RunPlan, fileName: string) => Promise<void> | void;
+  /** See {@link InstrumentRun}'s prop of the same name. */
+  isRunningFile: boolean;
 }) {
   const { connection, status, busy, runPending } = instrument;
   const connected = connection === "connected";
@@ -161,7 +164,7 @@ function useStart({
    */
   const unstartable = !experiment
     ? "Select or create an experiment first."
-    : experiment.inProgress
+    : experiment.inProgress && isRunningFile
       ? "This experiment is running right now — its results are still arriving."
       : !experiment.pending
         ? "This experiment has already been run — clone it to run the same protocol again."
@@ -260,6 +263,7 @@ export function InstrumentRun({
     plan,
     instrument,
     onStart,
+    isRunningFile,
   });
   const zpcr = experiment?.zpcr ?? null;
   const protocolText = experiment?.protocolText || null;
@@ -273,7 +277,9 @@ export function InstrumentRun({
   // *over*, so it says something else: its results are arriving, and a clone is for the *next* run
   // rather than a repeat of one that finished.
   const hasResults = !!experiment && !experiment.pending;
-  const running = !!experiment?.inProgress;
+  // Running means *on the block*, not merely begun-and-never-ended: a file whose run was cut off
+  // carries the same markers forever, and is just a run that has happened as far as starting goes.
+  const running = !!experiment?.inProgress && isRunningFile;
   // Only the run on the block gets the badge and the executing-step highlight. `runPending` is the
   // click on Start, which `adopt` has already tied to this file by the time it is set — so it too
   // shows only here, never on some other file selected afterwards.

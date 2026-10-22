@@ -61,13 +61,25 @@ interface Props {
    * so its chip asks a second time first — see `CloseFileButton.tsx`. */
   modifiedIds: Set<string>;
   /**
-   * Runs that are still going on an instrument (`ZpcrStore.inProgressIds`). Their chips glow
-   * rather than sitting on the bar's usual black, because a file that is still growing is a
-   * different thing from one that is finished — it will have more cycles in it a minute from now.
+   * The run on the block right now — the run follower's `runningFile`, which only a connected
+   * instrument can name. Its chip **glows** rather than sitting on the bar's usual black, because
+   * a file that is still growing is a different thing from one that is finished — it will have
+   * more cycles in it a minute from now.
    *
-   * Nothing stores this. It is read from the archive's own `begun`/`ended` markers each render
-   * (see core's `runProgressFromNames`), so it goes out on its own the moment the run watcher
-   * pulls a snapshot carrying `ended`.
+   * Deliberately not {@link inProgressIds}. A file's markers say a run *began* and never *ended*,
+   * not that anything is still writing to it: a run interrupted by a reload of the Fake device, or
+   * one that landed in some other file, leaves exactly that behind forever. The glow claims "this
+   * is changing", so it keys on the one answer that names a run actually cycling — at most one
+   * chip, and always the one the Instrument view is locked to.
+   */
+  runningId?: string | null;
+  /**
+   * Runs whose own `begun`/`ended` markers say they started and haven't finished
+   * (`ZpcrStore.inProgressIds`, read from the archive each render — see core's
+   * `runProgressFromNames`). Every one but {@link runningId} says **Unfinished** where the date
+   * would go, the slot **Incomplete** and **Pending** use: the app can see the run never ended but
+   * isn't following it, so it may still be going on an instrument not connected here, or may have
+   * been interrupted for good — the file can't say which.
    */
   inProgressIds: Set<string>;
   /**
@@ -267,6 +279,7 @@ function FileChip({
   isModified,
   isRunning,
   isIncomplete,
+  isUnfinished,
   isPending,
   isLocked,
   onSelect,
@@ -282,8 +295,10 @@ function FileChip({
   /** See {@link Props.modifiedIds} — the "unsaved" dot under the ✕, and the second click it
    * costs to close this file. */
   isModified: boolean;
-  /** See {@link Props.inProgressIds} — the run is still being written to. */
+  /** See {@link Props.runningId} — the run on the block, still being written to. */
   isRunning: boolean;
+  /** See {@link Props.inProgressIds} — begun, never ended, and not the run on the block. */
+  isUnfinished: boolean;
   /** See {@link Props.incompleteIds} — the run ended without finishing its protocol. */
   isIncomplete: boolean;
   /** See {@link Props.pendingIds} — the experiment has not been started. */
@@ -356,6 +371,13 @@ function FileChip({
             <span className="filechip__date filechip__date--pending mono">Pending</span>
           ) : isIncomplete ? (
             <span className="filechip__date filechip__date--incomplete mono">Incomplete</span>
+          ) : isUnfinished ? (
+            <span
+              className="filechip__date filechip__date--unfinished mono"
+              title="This run started and never finished, and no connected instrument is running it"
+            >
+              Unfinished
+            </span>
           ) : (
             identity.dateText && <span className="filechip__date mono">{identity.dateText}</span>
           )}
@@ -407,6 +429,7 @@ export function FileBar({
   pendingIds,
   experiments,
   lockedTo = null,
+  runningId = null,
 }: Props) {
   const [password] = usePltdPassword();
   // A file that has just been opened is the one about to be looked at, and it arrives at the end of
@@ -449,7 +472,8 @@ export function FileBar({
           password={password}
           isActive={f.name === activeName}
           isModified={modifiedIds.has(f.name)}
-          isRunning={inProgressIds.has(f.name)}
+          isRunning={f.name === runningId}
+          isUnfinished={f.name !== runningId && inProgressIds.has(f.name)}
           isIncomplete={incompleteIds.has(f.name)}
           isPending={pendingIds.has(f.name)}
           isLocked={!!lockedTo && f.name !== lockedTo}

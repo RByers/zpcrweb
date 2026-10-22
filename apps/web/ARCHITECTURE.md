@@ -1831,7 +1831,7 @@ A kind varies it through four optional slots and nothing else:
 |------|---------------|----------------|
 | `rows` | info-table rows appended after the three shared ones | a run (block/serial/channels/…), a plate (dimensions, vessel, encryption) |
 | `header` | above the table | a run's editable experiment-name headline |
-| `banner` | under the header | a run's "still going" notice |
+| `banner` | under the header | a run's "still going" or "never finished" notice |
 | `children` | sections below the table | plate chips; a plate's password prompt |
 
 So the three views are now thin: `OverviewView` computes the run's rows and passes all four slots,
@@ -3787,12 +3787,27 @@ follower ran whatever was selected that reason was gone, and so was the lock. Th
 because the Instrument view's subject is the run on the block (see "Instrument is not a file
 view"), and it keys on a fact that names *which* file that is.
 
-**"In progress" is stored nowhere.** The `begun`-without-`ended` markers travel *inside* the
+**"Unfinished" is stored nowhere.** The `begun`-without-`ended` markers travel *inside* the
 assembled archive, so `runProgressFromNames` (core, `runFolder.ts`) reads the answer out of the
-file itself. `ZpcrStore.inProgressIds` derives it per render; the file chip glows and the Overview
-banner appears from that alone. Which is why both are still correct after a page reload, on a copy
-opened on a different machine, or with the instrument unplugged — and why nothing has to be
-notified when a run ends: the next snapshot simply contains `ended`.
+file itself. `ZpcrStore.inProgressIds` derives it per render — which is why it is still correct
+after a page reload, on a copy opened on a different machine, or with the instrument unplugged, and
+why nothing has to be notified when a run ends: the next snapshot simply contains `ended`. It is
+what decides when a disk-backed run is written back (above).
+
+**But only the run on the block is shown as *going*.** The markers say a run began and never
+ended, not that anything is still writing to it: a run cut off for good (a reload under the Fake
+device, a run whose results landed in another file) carries the same pair forever. So the two
+displays split on the run follower's `runningFile` (`App.tsx`'s `runningFileName`), which only a
+connected instrument can name:
+
+| file | chip (`FileBar`) | Overview banner |
+| --- | --- | --- |
+| the running file | glows (`runningId`) | **still going** (`RunningBanner`) |
+| any other begun-not-ended file | amber **Unfinished** in the date slot | **never finished** (`UnfinishedBanner`), naming both explanations |
+
+At most one chip glows, and it is always the one the Instrument view locks to. After a reload
+mid-run nothing glows until the instrument reconnects and the follower names its file again —
+honest, since until then the app does not know the run is still going.
 
 **"Incomplete" is derived the same way, from the read count.** A run that was *cancelled* looks
 exactly like one that finished — same `ended` marker, same clean `.alf` — so `ZpcrStore`

@@ -36,6 +36,7 @@ export function OverviewView({
   onRename,
   namePersists,
   pending,
+  isRunningFile,
   plateSources,
   protocolSources,
   onAttachPlate,
@@ -70,6 +71,10 @@ export function OverviewView({
   /** This experiment hasn't been run yet (`lib/experiment.ts`'s `isPendingExperiment`), so it is
    * still being assembled: the name is required, and the missing halves can be attached. */
   pending: boolean;
+  /** This file is the run on the block right now — the run follower's `runningFile`, which only a
+   * connected instrument can name. Decides which of two banners a run that never ended gets: see
+   * `progress`. */
+  isRunningFile: boolean;
   /** Every plate and protocol the browser is holding that isn't this file's own, so the attach
    * menus can offer what is already open rather than only a fresh upload — the same lists the
    * Plates and Protocol tabs pass their own copies of the menus (`lib/attachSources.ts`). */
@@ -100,12 +105,15 @@ export function OverviewView({
   const lastTemp = zpcr.reads.at(-1)?.blockTempC;
 
   /**
-   * Whether this run is still running, read from the archive's own marker files: `begun` present,
-   * `ended` absent (see core's `runProgressFromNames`).
+   * Whether this run has finished, read from the archive's own marker files: `begun` present,
+   * `ended` absent means it hasn't (see core's `runProgressFromNames`). Nothing is stored, so the
+   * answer is right after a reload, on a copy opened on another machine, and gone the moment a
+   * later snapshot arrives with `ended`.
    *
-   * Nothing about the instrument connection is consulted, and nothing is stored. A run pulled
-   * mid-cycle carries the evidence inside it, so the banner is right after a reload, right on a
-   * copy opened on another machine, and gone the moment a later snapshot arrives with `ended`.
+   * What the markers can't say is whether anything is *still writing* to the file — a run
+   * interrupted for good leaves the same pair behind. So an unfinished run is "still going" only
+   * when it is also `isRunningFile`, the run a connected instrument is cycling; otherwise it gets
+   * the static unfinished banner, which says the app can't tell which it is.
    */
   const progress = useMemo(() => runProgressFromNames(zpcr.archive.entries), [zpcr]);
   /**
@@ -202,8 +210,10 @@ export function OverviewView({
       banner={
         pending ? (
           <PendingBanner named={identity.named} hasProtocol={hasProtocol} />
-        ) : progress.inProgress ? (
+        ) : progress.inProgress && isRunningFile ? (
           <RunningBanner plateReads={progress.plateReads} />
+        ) : progress.inProgress ? (
+          <UnfinishedBanner plateReads={progress.plateReads} />
         ) : completeness.incomplete ? (
           <IncompleteBanner expected={completeness.expected!} actual={completeness.actual} />
         ) : undefined
@@ -410,16 +420,37 @@ function EncryptedValue({ status }: { status: ReturnType<typeof runEncryptionSta
   return <span className="overview__enc overview__enc--locked">Yes</span>;
 }
 
-/** A run whose archive says it hasn't finished — see {@link OverviewView}'s `progress`. */
+/** The run on the block, still cycling — see {@link OverviewView}'s `progress`. */
 function RunningBanner({ plateReads }: { plateReads: number }) {
   return (
     <div className="overview__running">
       <span className="overview__runningdot" aria-hidden="true" />
       <span>
         <strong>This run is still going.</strong> It has {plateReads} plate read
-        {plateReads === 1 ? "" : "s"} so far — the instrument has written its <code>begun</code>{" "}
-        marker but not <code>ended</code>. With the instrument connected and following switched on,
-        this file is replaced with a fuller one after every cycle.
+        {plateReads === 1 ? "" : "s"} so far, and the connected instrument is still running it — this
+        file gains each new cycle as the instrument writes it.
+      </span>
+    </div>
+  );
+}
+
+/**
+ * A run that began and never ended, but that no connected instrument is running — see
+ * {@link OverviewView}'s `progress`. Two very different situations look identical from here: a run
+ * still cycling on an instrument this tab isn't connected to, and one cut off for good (the page
+ * reloaded under the Fake device, a run whose results went to another file). The banner names both
+ * rather than guessing, and says what settles it.
+ */
+function UnfinishedBanner({ plateReads }: { plateReads: number }) {
+  return (
+    <div className="overview__unfinished">
+      <span className="overview__unfinishedmark" aria-hidden="true" />
+      <span>
+        <strong>This run never finished.</strong> It has {plateReads} plate read
+        {plateReads === 1 ? "" : "s"}, and its files show it started but not that it ended. No
+        connected instrument is running it, so either it is still going on an instrument this tab
+        isn't connected to — connecting picks it back up — or it was interrupted and this is all of
+        it.
       </span>
     </div>
   );

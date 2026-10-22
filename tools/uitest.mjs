@@ -6307,12 +6307,27 @@ async function explodedStorageChecks(chrome, origin) {
     what: "the in-progress run's views",
   });
   const opened = {
-    inProgress: await cdp.eval(`!!document.querySelector(".filechip.is-running")`),
     tabs: await enabledTabs(),
+    glowing: await cdp.eval(`document.querySelectorAll(".filechip.is-running").length`),
+    label: await cdp.eval(
+      `document.querySelector(".filechip.is-active .filechip__date--unfinished")?.textContent.trim() ?? null`,
+    ),
+    banner: await cdp.eval(`document.querySelector(".overview__unfinished strong")?.textContent.trim() ?? null`),
+    stillGoing: await cdp.eval(`!!document.querySelector(".overview__running")`),
   };
   check(
     "…and opens as an ordinary run, with the views its content earns",
-    opened.tabs.includes("Curves") && opened.tabs.includes("Plates") && opened.inProgress,
+    opened.tabs.includes("Curves") && opened.tabs.includes("Plates"),
+    JSON.stringify(opened),
+  );
+  // Its markers say begun-not-ended, but no instrument is connected to be running it — so it is
+  // *unfinished*, not glowing as the run on the block (`FileBar`'s `runningId`).
+  check(
+    "…and with no instrument running it, it reads Unfinished rather than glowing as a live run",
+    opened.glowing === 0 &&
+      opened.label === "Unfinished" &&
+      opened.banner === "This run never finished." &&
+      !opened.stillGoing,
     JSON.stringify(opened),
   );
 
