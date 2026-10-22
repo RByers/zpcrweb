@@ -427,7 +427,8 @@ would mean shipping untested code and a UI control for it.
 
 > *This library's own; tuned on the lab corpus — Appendix C.* Implemented by `refineCq()` in
 > `packages/core/src/cqMethod.ts`, the methods in `packages/core/src/cqMethods/`, and
-> `computeCqTable()`'s `cqMethod` option; scored by `tools/cqeval.mjs`.
+> `computeCqTable()`'s `cqMethod` option; scored by `tools/cqeval.mjs`. The side-by-side comparison,
+> with charts, is [`cq-methods-report.md`](./cq-methods-report.md).
 
 ### 11.1 The problem
 
