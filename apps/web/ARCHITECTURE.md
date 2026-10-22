@@ -3855,8 +3855,8 @@ The components, under `components/instrument/` (`instrumentParts.tsx` holds the 
   overwrite-each-tick `CfxStatus` into a series: it appends a sample whenever `status.running` and
   starts a fresh one when `runName` changes or `elapsedS` goes backwards, either of which means a
   new run has begun. It is called **from `useCfxDevice`**, which is deliberately where it stayed
-  — it is a display buffer with no decisions in it — and the rail only renders what the handle
-  hands it (`instrument.liveThermal`). Buffering it in the rail instead meant the history
+  — it is a display buffer whose only decision is *when* to ask for a report (below) — and the
+  rail only renders what the handle hands it (`instrument.liveThermal`). Buffering it in the rail instead meant the history
   belonged to a mounted component: opening Curves, or picking another file, unmounted the view and
   the chart came back empty on a run that was still going — a history is worth having only if it
   spans the whole run, so it lives with the connection, which `App` mounts once for the session.
@@ -3875,6 +3875,19 @@ The components, under `components/instrument/` (`instrumentParts.tsx` holds the 
   temperature and an elapsed second, not a step or a phase — `lib/uplot/liveThermalChart.ts` is a
   one-line chart sharing only axis styling and the time-tick spacing (`timeSplits`, exported from
   `thermalChart.ts`) with the after-the-run version.
+
+  **Stretches it never polled are broken and shaded, and filled from the run's report if the
+  instrument has one.** A page opened mid-run, or a laptop asleep through part of one, used to
+  leave a straight line drawn across minutes of cycling. Now each sample also carries its
+  step/cycle and the host's `Date.now()`, the hook finds gaps with core's `findThermalGaps`
+  (`liveThermal.ts` — a leading gap only when no idle poll just preceded the run, i.e. the run was
+  found rather than watched starting), and on each new one — once, and only while the session isn't
+  `busy` — calls `CfxSession.peekRunReport`. The report is kept, and `gapFillFromAlf` re-runs on
+  every poll, because aligning it needs a step boundary the polls saw, which a mid-run connect
+  doesn't have yet. The chart draws the result as a dashed second series inside shaded bands, and a
+  one-line note under it says which case applies. Expect "no report yet" from a real instrument:
+  the report has only ever been seen once a run ends (`usb.md` §5.2), when the run's own file
+  carries the complete profile anyway.
 
   **Stop and Pause are not action-grid buttons**, and they appear only while there is a run to act
   on. Both are stateful operations rather than one word on the wire, which is why core keeps them

@@ -710,6 +710,12 @@ raw bytes ─▶ fflate.unzipSync ─▶ { name: Uint8Array }
   hold at it, with plate reads as numbered points; see [`alf.md`](./docs/alf.md) §7.6. That is the
   only measurement of ramp cost the instrument produces, and the app plots it under a run's
   Protocol tab.
+- **`liveThermal.ts`** — the live block-temperature trace's gaps, and filling them from the
+  running run's `.alf`. A gap is two polls far apart on the host's clock *and* the run's (a fast
+  simulated instrument moves only the latter), or a run found already going. The report is put on
+  `STATUS?`'s elapsed clock — which starts after the lid preheat, the report's before it — by
+  matching the (step, cycle) starts both saw and taking the median difference, then clipped into
+  the gaps. Pure functions; the Instrument view's `useLiveThermalHistory` decides when to ask.
 - **`calibration.ts`** — channel→dye color separation built on top of `.Dcal` data: per-dye
   response curves, a channel×dye calibration matrix, and a solve via `linalg.ts`'s
   pseudo-inverse. The matrix's normalization mode is a conditioning choice only — the solve

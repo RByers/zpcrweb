@@ -260,6 +260,7 @@ export function useCfxDevice() {
       acknowledgeFinishedRun: () => session.acknowledgeFinishedRun(),
       fetchRunReport: () => session.fetchRunReport(),
       refreshLastReport: () => session.refreshLastReport(),
+      peekRunReport: () => session.peekRunReport(),
       refreshRunFolder: () => session.refreshRunFolder(),
     }),
     [session],
@@ -269,8 +270,12 @@ export function useCfxDevice() {
    * than owned by the view, so the chart the Instrument view draws covers the run and not the time
    * since the view was last opened. The block-temperature chart used to buffer inside the
    * Instrument rail and so restarted empty every time the view was left, which is precisely the
-   * thing a live chart must not do. */
-  const liveThermal = useLiveThermalHistory(state.status);
+   * thing a live chart must not do. Its gaps — polls it never got, from a mid-run connect or a
+   * sleeping computer — it fills from the run's own report when the instrument has one. */
+  const liveThermal = useLiveThermalHistory(state.status, {
+    busy: state.busy !== null,
+    peekRunReport: ops.peekRunReport,
+  });
 
   return {
     ...state,

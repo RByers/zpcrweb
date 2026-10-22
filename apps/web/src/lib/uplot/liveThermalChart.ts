@@ -6,22 +6,54 @@
  * Deliberately simpler than that one: `STATUS?` reports a temperature and an elapsed second, not a
  * step or a phase, so there's no ramp/hold/read decomposition to draw — one line, and a tooltip
  * with just those two numbers.
+ *
+ * Where no poll arrived (a mid-run connect, a sleeping computer — `useLiveThermalHistory`'s gaps)
+ * the line **breaks** rather than joining across, and the span is shaded: a straight line over
+ * minutes of cycling the block never did is worse than saying nothing. When the run's report could
+ * fill a gap, that stretch is a second, dashed series — the report's setpoints, not a measurement,
+ * so it is drawn visibly different from the polls.
  */
 import uPlot from "uplot";
+import type { ThermalFillPoint, ThermalGap } from "@zpcrweb/core";
 import { elapsedLabel, timeSplits } from "./thermalChart";
 import type { LiveThermalSample } from "../../state/useLiveThermalHistory";
 
 const TRACE_COLOR = "#22d3ee";
+const FILL_COLOR = "rgba(34,211,238,0.6)";
+const GAP_SHADE = "rgba(138,160,192,0.08)";
 
 export interface LiveThermalTooltipData {
   atSeconds: number;
   temperatureC: number;
+  /** `poll` for a `STATUS?` reading, `report` for a point filled in from the run's report. */
+  source: "poll" | "report";
   left: number;
   top: number;
 }
 
-export function liveThermalData(samples: LiveThermalSample[]): uPlot.AlignedData {
-  return [samples.map((s) => s.atSeconds), samples.map((s) => s.blockTempC)] as uPlot.AlignedData;
+/**
+ * x, the polls, and the report's fill — one aligned table, each series null where it has nothing.
+ * Every gap gets a row with no poll in it even when nothing fills it, which is what breaks the
+ * polled line there instead of letting uPlot join across.
+ */
+export function liveThermalData(
+  samples: readonly LiveThermalSample[],
+  gaps: readonly ThermalGap[],
+  stretches: readonly (readonly ThermalFillPoint[])[],
+): uPlot.AlignedData {
+  const rows = new Map<number, { poll: number | null; fill: number | null }>();
+  const row = (x: number) => {
+    let r = rows.get(x);
+    if (!r) rows.set(x, (r = { poll: null, fill: null }));
+    return r;
+  };
+  for (const s of samples) row(s.atSeconds).poll = s.blockTempC;
+  for (const g of gaps) row((g.fromS + g.toS) / 2);
+  // A stretch's ends coincide with the polls either side of its gap, so they share those rows and
+  // the dashed line meets the solid one.
+  for (const stretch of stretches) for (const p of stretch) row(p.atSeconds).fill = p.tempC;
+  const xs = [...rows.keys()].sort((a, b) => a - b);
+  return [xs, xs.map((x) => rows.get(x)!.poll), xs.map((x) => rows.get(x)!.fill)] as uPlot.AlignedData;
 }
 
 /**
@@ -35,12 +67,18 @@ export function buildLiveThermalChart(cfg: {
   height: number;
   /** The run's expected total length (`useLiveThermalHistory`), or null while it's unknown. */
   estimatedTotalS: number | null;
+  /** Spans with no poll in them — shaded. */
+  gaps: readonly ThermalGap[];
   onHover: (t: LiveThermalTooltipData | null) => void;
 }): uPlot.Options {
   return {
     width: cfg.width,
     height: cfg.height,
-    series: [{ label: "t" }, { label: "block", stroke: TRACE_COLOR, width: 2, points: { show: false } }],
+    series: [
+      { label: "t" },
+      { label: "block", stroke: TRACE_COLOR, width: 2, points: { show: false } },
+      { label: "report", stroke: FILL_COLOR, width: 1.5, dash: [5, 4], points: { show: false } },
+    ],
     scales: {
       x: {
         time: false,
@@ -84,6 +122,18 @@ export function buildLiveThermalChart(cfg: {
     cursor: { focus: { prox: 24 }, points: { show: true, size: 5, stroke: TRACE_COLOR, fill: TRACE_COLOR } },
     legend: { show: false },
     hooks: {
+      drawClear: [
+        (u: uPlot) => {
+          const { top, height } = u.bbox;
+          u.ctx.save();
+          u.ctx.fillStyle = GAP_SHADE;
+          for (const g of cfg.gaps) {
+            const x0 = u.valToPos(g.fromS, "x", true);
+            u.ctx.fillRect(x0, top, u.valToPos(g.toS, "x", true) - x0, height);
+          }
+          u.ctx.restore();
+        },
+      ],
       setCursor: [
         (u: uPlot) => {
           const idx = u.cursor.idx;
@@ -93,12 +143,17 @@ export function buildLiveThermalChart(cfg: {
             return;
           }
           const x = u.data[0]?.[idx];
-          const y = u.data[1]?.[idx];
-          if (x == null || y == null) {
+          const poll = u.data[1]?.[idx];
+          const fill = u.data[2]?.[idx];
+          if (x == null || (poll == null && fill == null)) {
             cfg.onHover(null);
             return;
           }
-          cfg.onHover({ atSeconds: x, temperatureC: y, left, top });
+          cfg.onHover(
+            poll != null
+              ? { atSeconds: x, temperatureC: poll, source: "poll", left, top }
+              : { atSeconds: x, temperatureC: fill!, source: "report", left, top },
+          );
         },
       ],
     },

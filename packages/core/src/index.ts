@@ -165,6 +165,25 @@ export type {
   ThermalRead,
   ThermalProfile,
 } from "./alf.js";
+/** Filling the holes in a live block-temperature trace from the run's `.alf` report. */
+export {
+  THERMAL_GAP_S,
+  alfElapsedOffset,
+  alfNameMatchesRun,
+  clipPolyline,
+  findThermalGaps,
+  gapFillFromAlf,
+  liveStepStarts,
+} from "./liveThermal.js";
+export type {
+  LiveStepStart,
+  LiveThermalSample,
+  ThermalFillPoint,
+  ThermalGap,
+  ThermalGapFill,
+  ThermalGapFillMiss,
+  ThermalGapOptions,
+} from "./liveThermal.js";
 export { parseDcal, findDcalBlock, isDcalName, dyeChannelLookup } from "./dcal.js";
 export { parsePcrd, isPcrdName, pcrdFromBlob } from "./pcrd.js";
 export { parseBiomeme } from "./biomeme.js";

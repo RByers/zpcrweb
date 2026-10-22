@@ -961,4 +961,15 @@ export class CfxSession {
     const held = await this.refreshLastReport();
     return held ? { name: held.name, bytes: held.bytes } : null;
   }
+
+  /**
+   * Read whatever `\Storage Card\PCRunReport` holds *without* making it the last-run report — for
+   * a look taken while a run is still going (the live trace's gap filling, `liveThermal.ts`). What
+   * is there mid-run is either the previous run's report, which {@link refreshLastReport} already
+   * read on connect, or the running run's own, which is not "the last run" until it ends; neither
+   * should repaint the last-run panel. Undefined when the read failed, null when there is none.
+   */
+  async peekRunReport(): Promise<{ name: string; bytes: Uint8Array } | null | undefined> {
+    return this.run("Reading the run report", (d) => d.runReport());
+  }
 }

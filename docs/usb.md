@@ -871,8 +871,16 @@ ended and been acknowledged, to fetch the new one (§7.6). There is no mid-run p
 partial report was ever observed — which is consistent with the file's own shape, since its header
 carries the run's *end* time and total elapsed (`alf.md` §4, fields 8 and 9) and its last line is an
 end-of-run sentinel. Whether the firmware writes it incrementally, or in one go at the finish, is
-therefore unmeasured; what is established is that a client gains nothing by watching it. Live
+therefore unmeasured; what is established is that a client gains nothing by *watching* it. Live
 progress is `STATUS?` (§3.2, §7.5), and the report is the record afterwards.
+
+**This client does look once in a while, for one reason**: a live temperature trace with a hole
+in it — connected after the run began, or the host asleep part-way — whose missing stretch the
+report could supply. `CfxSession.peekRunReport` reads it without disturbing the last-run panel,
+once per newly-found gap, and `liveThermal.ts` accepts it only if it names the running run and has
+no sentinel (a finished report is the previous run's). Until a recording shows a report mid-run,
+expect that look to find nothing; its listing lands in the traffic log either way, which is how
+the question above will get answered.
 
 The two are not the same information, either, so this is not a choice between them: the report's
 step lines are one per *executed protocol step*, with the wall-clock time that step began — the only

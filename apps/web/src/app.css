@@ -2404,6 +2404,12 @@
   height: 140px;
   margin-top: 4px;
 }
+.thermal__gap-note {
+  margin: 2px 0 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--ink-muted);
+}
 
 /* ---- Raw files view ----------------------------------------------------- */
 .raw {

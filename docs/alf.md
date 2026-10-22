@@ -44,7 +44,7 @@ numbering the log uses (its Appendix A is measured from these files);
 
 | Location | Name | Notes |
 |---|---|---|
-| On the instrument, `\Storage Card\PCRunReport\` | `<yyyymmdd>_<hhmmss>_<serial>_<RUN NAME>.alf` | complete when the run finishes — whether it is written incrementally before then is unmeasured, and nothing reads it mid-run (`usb.md` §5.2). Survives until deleted, so the directory normally holds the *previous* run's report until something clears it |
+| On the instrument, `\Storage Card\PCRunReport\` | `<yyyymmdd>_<hhmmss>_<serial>_<RUN NAME>.alf` | complete when the run finishes — whether it is written incrementally before then is unmeasured; the app looks mid-run only to fill gaps in its live trace (`usb.md` §5.2). Survives until deleted, so the directory normally holds the *previous* run's report until something clears it |
 | On the instrument, `\Storage Card\CurrentRun\` | same name | a copy, alongside the run's `.Plateread`s and `.Dcal`s |
 | Inside a `.zpcr` | usually the same name; sometimes renamed to the archive's own basename | a `.zpcr` is a plain ZIP of the run directory, so the copy above travels with it. Present in **all 50** archives examined |
 | Inside a `.pcrd` | **absent** | checked across four `.pcrd` samples — the saved-experiment XML carries `RunInfo`/`runlog` but not the report text |
@@ -404,6 +404,9 @@ a wall-clock timestamp** in every line of every sample — never a code — and 
 ### What is still unknown
 
 - The fourth step column (§8).
+- Whether the instrument writes the report as the run goes, or only at the finish (§1). The app's
+  live trace asks for it whenever it has missed a stretch of a run (`liveThermal.ts`), so a USB
+  traffic log saved from a run with such a gap holds the answer.
 - Every failure encoding: non-empty error-code lists, aborted/power-failed runs, a non-`completed`
   sentinel phrase, and whether `PAUSED`/`TIMEPAUSED` ever leave `False`/`0`.
 - Whether `LIDPRESSURE` and `SAMPLEID` are ever populated on this instrument class.
