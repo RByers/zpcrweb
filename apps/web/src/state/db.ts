@@ -48,17 +48,7 @@ const CONTENT = "content";
 const CATALOG = "catalog";
 const FOLDERS = "folders";
 
-/**
- * How long any one wait on IndexedDB — opening the database, or one transaction — may take before
- * it is given up on as failed. **This library's own choice**, not measured: a healthy open or read
- * here takes milliseconds, even a large archive well under a second, so this is far past anything
- * that is merely slow. What it guards against is a wait that never ends at all — an open held up by
- * another tab, a transaction that ends without telling anyone — which would otherwise leave the app
- * on its startup splash with nothing said about why.
- */
-const STORAGE_TIMEOUT_MS = 10_000;
 // Shown to the user as they are (the hydration error banner, an unreadable file's badge).
-const STORAGE_TIMEOUT = "This browser's storage for this site didn't respond.";
 const STORAGE_BLOCKED =
   "This browser's storage for this site is being held by another tab of this app. Close the other tabs and reload.";
 const STORAGE_ABORTED = "This browser's storage for this site stopped before finishing a read or write.";
@@ -313,15 +303,6 @@ export interface StoredFile extends FileIdentity {
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
-    // Set when another tab's open connection is holding up this one's upgrade. Every wait here is
-    // bounded (see `STORAGE_TIMEOUT_MS`), so a blocked open still ends — this only changes what the
-    // failure says, since "another tab" is something the user can act on and "didn't respond" isn't.
-    let blocked = false;
-    let settled = false;
-    const timer = setTimeout(() => {
-      settled = true;
-      reject(new Error(blocked ? STORAGE_BLOCKED : STORAGE_TIMEOUT));
-    }, STORAGE_TIMEOUT_MS);
     req.onupgradeneeded = () => {
       const db = req.result;
       for (const name of Array.from(db.objectStoreNames)) db.deleteObjectStore(name);
@@ -329,26 +310,27 @@ function openDb(): Promise<IDBDatabase> {
       db.createObjectStore(CATALOG, { keyPath: "name" });
       db.createObjectStore(FOLDERS, { keyPath: "label" });
     };
+    // Another tab's connection is holding up this one's upgrade. The request stays pending until
+    // that connection closes, which may be never — a tab of an older build that doesn't close on
+    // `versionchange` — so it is failed now, with the one thing the user can do about it. If the
+    // open does go through later, the connection it yields is closed rather than leaked.
+    let blocked = false;
     req.onblocked = () => {
       blocked = true;
+      reject(new Error(STORAGE_BLOCKED));
     };
     req.onsuccess = () => {
       const db = req.result;
+      if (blocked) {
+        db.close();
+        return;
+      }
       // Never be the tab that blocks another tab's upgrade: a newer version of the app opening the
-      // database waits on every connection still open here, and the open above is exactly the
-      // wait that has no end if the connection holding it never lets go.
+      // database waits on every connection still open here.
       db.onversionchange = () => db.close();
-      clearTimeout(timer);
-      // An open that answers after the caller has been told it failed must not leak a connection.
-      if (settled) db.close();
-      else resolve(db);
-      settled = true;
+      resolve(db);
     };
-    req.onerror = () => {
-      clearTimeout(timer);
-      settled = true;
-      reject(req.error);
-    };
+    req.onerror = () => reject(req.error);
   });
 }
 
@@ -357,8 +339,10 @@ function openDb(): Promise<IDBDatabase> {
  *
  * `oncomplete` and `onerror` alone are not enough: a transaction can end in `abort` without an
  * error event ever reaching it — the browser aborting it, a quota being hit at commit time — and a
- * promise listening only for the other two then never settles. One that simply never answers is
- * failed at {@link STORAGE_TIMEOUT_MS}, and aborted so it holds nothing open after.
+ * promise listening only for the other two then never settles.
+ *
+ * There is deliberately no timeout: every way a transaction ends fires one of these three events,
+ * and no duration could tell a stalled read from a large or slow one.
  */
 function settleTx<T>(
   db: IDBDatabase,
@@ -367,21 +351,7 @@ function settleTx<T>(
   resolve: (value: T) => void,
   reject: (reason: unknown) => void,
 ): void {
-  const timer = setTimeout(() => {
-    // Rejected here rather than left to the abort's own event, since a transaction already this
-    // far gone is not one to count on for a further event either.
-    reject(new Error(STORAGE_TIMEOUT));
-    db.close();
-    try {
-      t.abort();
-    } catch {
-      // Already finished, which is fine: the promise has its answer.
-    }
-  }, STORAGE_TIMEOUT_MS);
-  const done = () => {
-    clearTimeout(timer);
-    db.close();
-  };
+  const done = () => db.close();
   t.oncomplete = () => {
     done();
     resolve(result());
@@ -392,8 +362,7 @@ function settleTx<T>(
   };
   t.onabort = () => {
     done();
-    // Settling twice is a no-op, so an error event or a timeout that preceded this abort keeps its
-    // own reason.
+    // Settling twice is a no-op, so an error event that preceded this abort keeps its own reason.
     reject(t.error ?? new Error(STORAGE_ABORTED));
   };
 }

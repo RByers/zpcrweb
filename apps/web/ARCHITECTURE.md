@@ -985,10 +985,11 @@ the catalog fills, so a browser holding files never flashes it while their bytes
 
 It used to wait for every file as well, and one read that never answered then held the app on the
 splash for good, silently. **Every IndexedDB wait now settles** (`db.ts`): a transaction rejects on
-`abort` as well as `error`; an open or transaction that hasn't answered in `STORAGE_TIMEOUT_MS`
-(10 s — this library's own choice, far past any healthy read, not measured) is failed; an open held
-up by another tab's connection (`blocked`) fails the same way, saying so; and every connection
-closes itself on `versionchange`, so this tab never blocks another's upgrade. A failed catalog read
+`abort` as well as `error` (an abort can arrive with no error event, which is what used to leave a
+promise pending forever); an open held up by another tab's connection fails on `blocked`, saying
+so; and every connection closes itself on `versionchange`, so this tab never blocks another's
+upgrade. There is deliberately **no timeout**: each of those endings is an event the browser fires,
+and no duration could tell a stalled read from a merely large or slow one. A failed catalog read
 leaves the splash with an error banner and an empty app; a failed file read is that file's badge
 and banner (`noteReadFailure`). `uitest`'s `stalledReadChecks` stalls a stored file's content read
 and checks the app still gets past the splash.
