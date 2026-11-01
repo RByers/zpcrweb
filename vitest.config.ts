@@ -13,5 +13,9 @@ import { defaultExclude, defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     exclude: [...defaultExclude, "**/.claude/**"],
+    // Same cap as packages/core (see the measurements there): the default of one fork per core
+    // (17 here) pushes the shared box into swap and makes interactive sessions lag.
+    maxWorkers: 4,
+    minWorkers: 1,
   },
 });
