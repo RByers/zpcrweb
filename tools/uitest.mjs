@@ -5149,6 +5149,94 @@ async function openFilesChecks(chrome, origin) {
 }
 
 /**
+ * A stored file whose bytes never come back out of IndexedDB must not hold the app on its startup
+ * splash.
+ *
+ * The splash covers the catalog read and nothing after it (`useZpcrStore`'s hydration); each file's
+ * bytes then load behind the live app, wearing their own state. It used to wait for every file
+ * too, so one read that never answered meant "initializing…" for good, with no console error and
+ * no way out short of clearing the site's data — which is what a user's browser actually did.
+ *
+ * The stall is reproduced at the one place it bites: the content read of the selected file, whose
+ * transaction runs to completion but whose completion is never delivered (its handlers are
+ * swallowed). Installed before the document, so the app's own hydration is the read that hits it.
+ * The check asserts only what must be true *before* the storage timeout fires, so it costs no wait
+ * of its own: the splash has gone, the file list is the stored one, and the selected file says it
+ * is still opening rather than pretending there is nothing selected.
+ */
+async function stalledReadChecks(chrome, origin) {
+  console.log("\na stored file that never reads back");
+  const cdp = await openPage(chrome.base, origin);
+  await emptyReload(cdp, origin);
+  await loadFile(cdp, join(REPO, "samples", EXAMPLE));
+  await waitFor(() => chipPresent(cdp, "S183"), { what: "the example's chip" });
+  // Added last, so it is the file a bare reload selects — and so the one hydration reads first.
+  await loadFile(cdp, ZPCR);
+  await waitFor(() => chipPresent(cdp, "FirstQualification"), { what: "the sample's chip" });
+  // The catalog row is written after the file's content (`putFile`), so both rows mean both
+  // files' bytes are stored.
+  await waitValue(
+    () => catalogNames(cdp),
+    (names) => names.length === 2,
+    { what: "both files to be stored" },
+  );
+
+  const { identifier } = await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `(() => {
+      const stalled = ${JSON.stringify(basename(ZPCR))};
+      const real = IDBObjectStore.prototype.getAll;
+      IDBObjectStore.prototype.getAll = function (query, ...rest) {
+        const req = real.call(this, query, ...rest);
+        if (this.name === "content" && query instanceof IDBKeyRange && query.lower?.[0] === stalled) {
+          for (const ev of ["oncomplete", "onerror", "onabort"]) {
+            Object.defineProperty(this.transaction, ev, { configurable: true, get: () => null, set() {} });
+          }
+        }
+        return req;
+      };
+    })()`,
+  });
+  await reloadAt(cdp, origin);
+
+  const screen = () =>
+    cdp
+      .eval(
+        `JSON.stringify({
+           splash: !!document.querySelector(".splash"),
+           chips: document.querySelectorAll(".filebar .filechip").length,
+           main: document.querySelector(".app__noselection")?.textContent.trim() ?? null,
+         })`,
+      )
+      .then(JSON.parse);
+  const seen = await waitValue(screen, (v) => !v.splash, {
+    timeout: 5000,
+    what: "the app to leave the startup splash",
+  });
+  check(
+    "A file whose stored bytes never read back doesn't hold the app on the startup splash",
+    !seen.splash,
+    JSON.stringify(seen),
+  );
+  check(
+    "…and the selected file says it is still opening",
+    seen.main === "opening…",
+    JSON.stringify(seen),
+  );
+  await clickTab(cdp, "Files");
+  const rows = await waitValue(
+    () => cdp.eval(`document.querySelectorAll(".filesview__row").length`),
+    (n) => n > 0,
+    { what: "the Files table's rows" },
+  );
+  check("…and the Files table lists both stored files", rows === 2, `${rows} rows`);
+
+  // Leave storage empty, and the page without the stall, for the checks that follow.
+  await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+  await emptyReload(cdp, origin);
+  cdp.close();
+}
+
+/**
  * Closing a file, and the second click an edited one costs.
  *
  * Closing is the only way a file leaves the app now: bytes out of memory and records out of
@@ -8672,6 +8760,7 @@ async function main() {
     await prclFileChecks(chrome, origin, pw);
     await explodedStorageChecks(chrome, origin);
     await experimentNameChecks(chrome, origin);
+    await stalledReadChecks(chrome, origin);
     await closeConfirmChecks(chrome, origin);
     await fileBarScrollChecks(chrome, origin);
     await protocolEditorChecks(chrome, origin);

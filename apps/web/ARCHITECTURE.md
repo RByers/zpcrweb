@@ -186,12 +186,14 @@ followed a link to see.
 `useZpcrStore` syncs both directions, each guarded by an "is it already that value?" check so
 the echo one direction provokes in the other terminates rather than looping:
 
-- **State → URL** is deferred until IndexedDB hydration finishes, and until any folder search the
-  incoming `#file=` started has finished with it. Before either, `active` is still `null`, and
-  writing would strip the incoming `#file=` before it could be honored. The
-  first post-hydration write uses `replaceState` (the app choosing its own initial state
-  shouldn't create a history entry); later writes `pushState`, which is what makes back/forward
-  step through view switches.
+- **State → URL** is deferred until the IndexedDB catalog has been read, and until any folder
+  search the incoming `#file=` started has finished with it. Before either there is no selection,
+  and writing would strip the incoming `#file=` before it could be honored. What it writes is the
+  selection's *name* (`activeName`), not the loaded file's: bytes arrive after the splash (see
+  "Startup" under State & persistence), and a file still being read is still the one the user is
+  on. The first write uses `replaceState` (the app choosing its own initial state shouldn't create
+  a history entry); later writes `pushState`, which is what makes back/forward step through view
+  switches.
 
   It is also held for a render that **predates the latest navigation**. The effect is passive, so
   it can run for a commit made before the listener's `setView` was processed (the previous
@@ -220,7 +222,9 @@ it is consumed once and immediately replaced by the ordinary `#file=…&view=…
 produces. A reload therefore reads the file from IndexedDB instead of re-fetching, and a URL
 copied afterwards is a plain bookmark. Like the view, it is captured in a `useState` initializer
 (first render, before any effect) so the state → URL sync can't strip it first; the fetch itself
-waits for hydration, since replacing a same-named copy needs to know what's already stored.
+waits for the catalog, since replacing a same-named copy needs to know what's already stored. (The
+old copy's bytes may still be loading; `loadOne` discards a read that lands after its file was
+replaced or closed.)
 
 The About/welcome card's **"Load an example file"** control is literally a link to one of these —
 an `<a href="#load=…">`, not a button, so the browser's own affordances ("Copy link address",
@@ -967,6 +971,27 @@ genuinely new.
 `addRunArchive` flushes any pending analysis write before installing a snapshot — otherwise a
 threshold edit flushing afterwards would be working from an archive without the plate read that
 just arrived. Same precedent as `renameFile` and `setRunProtocolName`.
+
+### Startup: the splash waits for the catalog only
+
+The "initializing…" splash (`ZpcrStore.loading`) covers the `getAllFiles()` read and nothing
+after it. Once the catalog is in, `files`, the settings map and the selection are set and the app
+renders; each file's bytes are then read in the background (`loadOne`, the selected file first),
+and each file wears its own state meanwhile — "opening…" in the content area for the selected one
+(`loadingIds`), a red badge on its row if the read fails (`unreadableIds`). So `loading === false`
+does **not** mean every open file is in `loaded`; anything that needs a file's bytes waits for that
+file (`App.tsx`'s `pendingLanding`), not for the splash. The welcome screen keys on `files`, which
+the catalog fills, so a browser holding files never flashes it while their bytes load.
+
+It used to wait for every file as well, and one read that never answered then held the app on the
+splash for good, silently. **Every IndexedDB wait now settles** (`db.ts`): a transaction rejects on
+`abort` as well as `error`; an open or transaction that hasn't answered in `STORAGE_TIMEOUT_MS`
+(10 s — this library's own choice, far past any healthy read, not measured) is failed; an open held
+up by another tab's connection (`blocked`) fails the same way, saying so; and every connection
+closes itself on `versionchange`, so this tab never blocks another's upgrade. A failed catalog read
+leaves the splash with an error banner and an empty app; a failed file read is that file's badge
+and banner (`noteReadFailure`). `uitest`'s `stalledReadChecks` stalls a stored file's content read
+and checks the app still gets past the splash.
 
 ### A run's file grows by what the instrument wrote
 

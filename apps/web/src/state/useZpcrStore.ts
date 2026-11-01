@@ -1270,6 +1270,10 @@ export interface ZpcrStore {
    * per-file, so switching files doesn't reset it. */
   view: ViewId;
   setView: (v: ViewId) => void;
+  /** True until the catalog has been read — the startup splash. Only that: the files' bytes are
+   * read afterwards, so `false` does **not** mean every open file is in {@link loaded}; each one
+   * still being read is in {@link loadingIds}, and one that couldn't be is in
+   * {@link unreadableIds}. */
   loading: boolean;
   error: string | null;
   /** Dismiss {@link error}. The banner sits over the bottom-right corner of whatever is on screen,
@@ -1681,6 +1685,16 @@ export function useZpcrStore(): ZpcrStore {
       } else {
         return null;
       }
+      // The read took a while, and the app didn't stand still for it: since the bytes now load
+      // behind a live UI rather than behind the splash, the file may have been closed meanwhile, or
+      // replaced by a fresh copy under the same name (a drop, a `#load=`). Either way what was read
+      // is no longer the file, and putting it in the loaded set would resurrect or overwrite it.
+      if (
+        loadedRef.current.some((f) => f.name === entry.name) ||
+        !entriesRef.current.some((f) => f.name === entry.name)
+      ) {
+        return null;
+      }
       if (file.source) startDiskWatch(file.name, file.source);
       loadedRef.current = [...loadedRef.current.filter((f) => f.name !== file.name), file];
       setLoadedFiles(loadedRef.current);
@@ -1725,14 +1739,21 @@ export function useZpcrStore(): ZpcrStore {
   // let alone unzipped), so the app knows what it is holding, and then the bytes of each of those
   // files. Everything in the catalog is a file the session was left with open; a file the user
   // closed took its records with it (see `closeFile`).
+  //
+  // `loading` — the splash — covers the catalog read and nothing after it. The bytes come in behind
+  // it, each file wearing its own state meanwhile (`loadingIds`, then loaded or `unreadableIds`).
+  // It used to wait for every file as well, which meant any one read that never answered held the
+  // whole app on "initializing…" for good, with nothing on screen to say which file or why.
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      let catalog: FileEntry[];
+      let target: FileEntry | null;
       try {
         // One read, one record per file: the catalog row and its settings are the same object now.
         const stored = await getAllFiles();
         if (cancelled) return;
-        const catalog: FileEntry[] = stored.map((e) => ({
+        catalog = stored.map((e) => ({
           name: e.name,
           size: e.size,
           addedAt: e.addedAt,
@@ -1743,6 +1764,9 @@ export function useZpcrStore(): ZpcrStore {
         catalog.sort((a, b) => a.addedAt - b.addedAt);
         const map: Record<string, FileSettings> = {};
         for (const e of stored) map[e.name] = fromStored(e);
+        // The ref too, not just the state: `loadOne` checks a file is still open against it once
+        // its read lands, and the first of those reads is started before the next render.
+        entriesRef.current = catalog;
         setEntries(catalog);
         // A `#file=` from the URL picks the selection; without one, the most recently added file.
         // A link naming a file that isn't open is worth a look before it is given up on: the name
@@ -1751,29 +1775,35 @@ export function useZpcrStore(): ZpcrStore {
         // than silently substituting another file — the file bar with no tab available is the
         // truthful answer to "that file isn't here".
         const wanted = readHash().file;
-        const target = wanted
+        target = wanted
           ? catalog.find((f) => f.name === wanted) ?? null
           : catalog.at(-1) ?? null;
         if (wanted && !target) setPendingFile(wanted);
         setSettingsMap(map);
-        if (!cancelled) setActiveName(target?.name ?? null);
-        // The selected file is read first, so the app has something to draw before the rest arrive.
-        // A file that can't be read is *kept* — a folder whose permission has lapsed is the usual
-        // reason, and dropping the row would delete the user's own bookkeeping over a dialog they
-        // haven't answered yet. It stays listed, and reads itself in when it next can (`setActive`,
-        // `retryUnread`).
-        for (const e of target ? [target, ...catalog.filter((f) => f.name !== target.name)] : catalog) {
-          if (cancelled) return;
-          try {
-            await loadOne(e);
-          } catch (err) {
-            noteReadFailure(e.name, err);
-          }
-        }
+        setActiveName(target?.name ?? null);
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        // Without a catalog the app knows of no files at all, so it opens empty — but says so,
+        // rather than presenting an empty browser as if that were the truth.
+        if (!cancelled) {
+          const message = e instanceof Error ? e.message : String(e);
+          setError(`Couldn't read the list of files this browser is holding. ${message}`);
+        }
+        return;
       } finally {
         if (!cancelled) setLoading(false);
+      }
+      // The selected file is read first, so the app has something to draw before the rest arrive.
+      // A file that can't be read is *kept* — a folder whose permission has lapsed is the usual
+      // reason, and dropping the row would delete the user's own bookkeeping over a dialog they
+      // haven't answered yet. It stays listed, and reads itself in when it next can (`setActive`,
+      // `retryUnread`).
+      for (const e of target ? [target, ...catalog.filter((f) => f.name !== target.name)] : catalog) {
+        if (cancelled) return;
+        try {
+          await loadOne(e);
+        } catch (err) {
+          noteReadFailure(e.name, err);
+        }
       }
     })();
     return () => {
@@ -1786,7 +1816,6 @@ export function useZpcrStore(): ZpcrStore {
   // `writeHash`), so the echo each direction provokes in the other terminates immediately
   // instead of looping.
   const active = useMemo(() => loadedFiles.find((f) => f.name === activeName) ?? null, [loadedFiles, activeName]);
-  const activeId = active?.name;
   const syncedOnce = useRef(false);
   /**
    * Which hash navigation the state has caught up with. The listener below bumps `navSeq` in the
@@ -1797,10 +1826,12 @@ export function useZpcrStore(): ZpcrStore {
   const [navSeq, setNavSeq] = useState(0);
   const navPosted = useRef(0);
 
-  // State → URL. Held until hydration finishes: before that `active` is still null, and
-  // writing would strip the `#file=` we were opened with before we could honor it. Held for the
-  // same reason while a named file is still being looked for in the folders — that search reads
-  // from disk, and a write in the middle of it would drop the name being searched for.
+  // State → URL. Held until the catalog is read: before that there is no selection, and writing
+  // would strip the `#file=` we were opened with before we could honor it. The selection's *name*
+  // goes in, not the loaded file's: the bytes arrive after the splash has gone (see hydration),
+  // and a file still being read — or one that couldn't be — is still the file the user is on.
+  // Held for the same reason while a named file is still being looked for in the folders — that
+  // search reads from disk, and a write in the middle of it would drop the name being searched for.
   //
   // Held, too, for a render that predates the latest navigation (see `navSeq`). This effect is
   // passive, so it can run for a commit made before the listener's `setView` was processed — the
@@ -1811,9 +1842,9 @@ export function useZpcrStore(): ZpcrStore {
   // runs this again, with the state the URL asked for.
   useEffect(() => {
     if (loading || pendingFile || navSeq < navPosted.current) return;
-    writeHash({ file: activeId, view }, { replace: !syncedOnce.current });
+    writeHash({ file: activeName ?? undefined, view }, { replace: !syncedOnce.current });
     syncedOnce.current = true;
-  }, [loading, pendingFile, activeId, view, navSeq]);
+  }, [loading, pendingFile, activeName, view, navSeq]);
 
   // URL → state, for back/forward and hand-edited links.
   useEffect(() => {
@@ -1840,7 +1871,11 @@ export function useZpcrStore(): ZpcrStore {
    * {@link closeFile}, and what the same-name replacement in {@link addFiles} needs. */
   const forget = useCallback(async (id: string) => {
     await deleteFile(id);
-    setEntries((prev) => prev.filter((e) => e.name !== id));
+    setEntries((prev) => {
+      // The ref at once, so a read of this file still in flight sees it gone (`loadOne`).
+      entriesRef.current = prev.filter((e) => e.name !== id);
+      return entriesRef.current;
+    });
     setLoadedFiles((prev) => {
       loadedRef.current = prev.filter((f) => f.name !== id);
       return loadedRef.current;
@@ -2287,9 +2322,10 @@ export function useZpcrStore(): ZpcrStore {
     [addFiles],
   );
 
-  // Perform a pending `#load=`, once hydration has finished — a URL-loaded file replaces any
+  // Perform a pending `#load=`, once the catalog is read — a URL-loaded file replaces any
   // same-named copy already in IndexedDB (see `addFiles`), which only works once we know what's
-  // there. Cleared before the fetch starts so a failure isn't retried on every re-render.
+  // there. The old copy's bytes may still be on their way in; `loadOne` drops them if so. Cleared
+  // before the fetch starts so a failure isn't retried on every re-render.
   useEffect(() => {
     if (loading || !pendingLoad) return;
     setPendingLoad(null);
