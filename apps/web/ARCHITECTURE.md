@@ -3762,9 +3762,9 @@ Three economies make the once-a-cycle refresh affordable:
   hands the release to the acknowledgement path — so the button sat lit and enabled on an idle
   instrument and sent nothing. The rail's run controls now appear only while a run is actually
   underway (`InstrumentRail`'s `showRunControls`). A finished run the app never saw cycling is
-  not acknowledged by the app at all — the Files panel's **Open run** reads the folder as it
-  stands — so a run the instrument is still holding comes back without its last plate read, its
-  `ended` marker and its `.alf` report.
+  not acknowledged by the follower — it may be a previous run nobody asked about — but the Files
+  panel's **Open run** on `CurrentRun` acknowledges it first (below), so a run the instrument is
+  still holding comes back with its last plate read, its `ended` marker and its `.alf` report.
 - **The refresh doesn't steal the selection — except for the run's first file.** `addRunArchive`
   takes an `activate` option: ordinarily the refreshed file becomes active only if the user was already on the one it
   supersedes, which is what makes the Curves view grow a cycle at a time without dragging anyone
@@ -3981,7 +3981,13 @@ The components, under `components/instrument/` (`instrumentParts.tsx` holds the 
   label counting them off — names them with the library's `zpcrNameForRunFolder`, and drops them
   into `store.addRunArchive`. From there it is an ordinary loaded file: the same validate →
   IndexedDB path as a drop, under the name the run calls itself, then a switch to Overview so a
-  successful open goes somewhere. It is offered for any directory whose listing contains a `RunInfo.xml`
+  successful open goes somewhere. Opening `CurrentRun` first calls the session's
+  `acknowledgeFinishedRun`: a run that finished unwatched is still *held* (`usb.md` §7.6), and
+  only the release writes its final read, `ended` and the folder's `.alf`. When that released
+  something the folder is re-listed before the pull, since the listing the button was drawn from
+  is now short. The click is the consent the follower's finished-run rule waits for; the session
+  re-reads `STATUS?` inside the same operation before sending the `CANCEL`, so a click arriving
+  long after the last poll can't abort a run started since. It is offered for any directory whose listing contains a `RunInfo.xml`
   (what makes a directory a run, and what `parseZpcr` refuses an archive without) — in practice
   `CurrentRun`. `addRunArchive` returns the id it left active precisely so this caller can tell a
   rejected archive from a loaded one and stay put, with the error banner, in the first case. When

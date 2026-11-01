@@ -1376,7 +1376,8 @@ neither `ended` nor the report — a finished run that reads as in progress for 
 never meets this: after its `CANCEL` it sends two `ERRORS?` and polls `STATUS?` until the run's
 name is gone (+2.75 s), and lists only after that. **So a client acknowledges, waits for
 `STATUS?` to stop naming the run, and only then lists** — `CfxDevice.releaseRun`, which
-`CfxSession.acknowledgeFinishedRun` uses. The release itself falls between +0.41 and +1.96 s.
+`CfxSession.acknowledgeFinishedRun` uses — after a fresh `STATUS?` in the same operation, since
+the `CANCEL` aborts a run still cycling. The release itself falls between +0.41 and +1.96 s.
 **The report in `PCRunReport` does not wait for it**: the `heat-block.usblog` session (an older
 client, listing straight after its `CANCEL`) found the `.alf` there at +0.49 s with the run still
 named. Whether it was written at the `CANCEL` or already at the finish nobody has looked to see —
@@ -1472,7 +1473,8 @@ plate reads:
     directory, so no conversion is involved. `zpcrNameForRunFolder`
     (`packages/core/src/runFolder.ts`) checks the folder is a run and works out what the file
     should be called; the entries are already the archive, and `zipArchive` is the separate step
-    that makes them a file. It is what the web app's Instrument view "Open run" button calls.
+    that makes them a file. It is what the web app's Instrument view "Open run" button calls —
+    after acknowledging a run the instrument is still holding (step 9), and re-listing.
 
 A client that also offers a **Stop** button needs one more step, §7.8.
 

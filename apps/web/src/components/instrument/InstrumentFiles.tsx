@@ -18,9 +18,17 @@
  * run has ended, and is the store's business, not this view's). The button is offered for any
  * directory whose listing has a `RunInfo.xml`, which is what makes it a run rather than an
  * arbitrary folder.
+ *
+ * Opening `CurrentRun` first **releases a finished run the instrument is still holding** — the
+ * acknowledgement CFX Manager sends, and the run follower sends for a run it watched finish. A run
+ * that finished with no browser watching sits held, and its folder is short of its last moments:
+ * the final plate read, the `ended` marker and the folder's copy of the `.alf` report are written
+ * only on release. Collecting without it would file a run missing its last cycle and reading as in
+ * progress for ever. The click is the consent: this is the user asking for exactly this run. The
+ * session re-reads `STATUS?` before sending anything, so a run still cycling is never touched.
  */
 import { useState } from "react";
-import { CFX_DIRECTORIES, zpcrNameForRunFolder, type ZpcrArchive } from "@zpcrweb/core";
+import { CFX_CURRENT_RUN_DIR, CFX_DIRECTORIES, zpcrNameForRunFolder, type ZpcrArchive } from "@zpcrweb/core";
 import { downloadBytes } from "../../lib/download";
 import type { CfxDeviceHandle } from "../../state/useCfxDevice";
 
@@ -89,8 +97,16 @@ export function InstrumentFiles({
     }
   };
 
-  const openRun = async (dir: string, names: string[]) => {
+  const openRun = async (dir: string, listed: string[]) => {
     setOpenError(null);
+    let names = listed;
+    // Release a held finished run first (see the module comment). A release adds files to the
+    // folder, so the listing this button was drawn from is out of date the moment one happens.
+    if (dir === CFX_CURRENT_RUN_DIR && (await instrument.acknowledgeFinishedRun())) {
+      const fresh = await instrument.refreshRunFolder();
+      if (!fresh) return; // a failed listing, already reported by the rail
+      names = fresh.names;
+    }
     const files = await instrument.fetchDirectoryFiles(dir, names);
     // `undefined` means the fetch itself failed, which the rail already reports.
     if (!files) return;

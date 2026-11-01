@@ -305,3 +305,41 @@ describe("the run folder is derived, not stored twice", () => {
     await session.dispose();
   });
 });
+
+describe("acknowledging a finished run decides on a fresh STATUS?", () => {
+  /** Run the two-cycle protocol to its §7.6 hold, then stop polling so the published status is
+   * whatever it last was — the state an **Open run** click can arrive in. */
+  async function heldRun() {
+    const emulator = createCfxEmulator({ data: pcrData(), clock: acceleratedClock() });
+    const session = sessionOn(emulator);
+    await session.connect();
+    await session.startRun(planRun({ runDefinition: TWO_CYCLE, name: "demo" }));
+    await waitFor("the run to finish and be held", () => session.state.status?.phase === "finished");
+    session.setPolling(false);
+    await waitFor("the poll to stand down", () => session.state.busy === null);
+    return { emulator, session };
+  }
+  const cancels = (e: { sent: string[] }) => e.sent.filter((c) => c.startsWith("CANCEL")).length;
+
+  it("releases a held run, after which the folder carries its ended marker", async () => {
+    const { emulator, session } = await heldRun();
+    expect((await session.refreshRunFolder())?.names).not.toContain("ended");
+    expect(await session.acknowledgeFinishedRun()).toBe(true);
+    expect(cancels(emulator)).toBe(1);
+    expect(session.state.status?.runName).toBe("");
+    expect((await session.refreshRunFolder())?.names).toContain("ended");
+    await session.dispose();
+  });
+
+  it("sends nothing when the published status is stale and the run is already released", async () => {
+    const { emulator, session } = await heldRun();
+    // Released behind the session's back — by the touchscreen, or another client. The session
+    // still publishes the hold, which is exactly the answer a `CANCEL` must not be sent on.
+    emulator.instrument.handle("CANCEL", new Uint8Array(0));
+    const before = cancels(emulator);
+    expect(session.state.status?.runName).toBe("DEMO");
+    expect(await session.acknowledgeFinishedRun()).toBe(false);
+    expect(cancels(emulator)).toBe(before);
+    await session.dispose();
+  });
+});

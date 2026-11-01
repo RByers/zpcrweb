@@ -878,18 +878,29 @@ export class CfxSession {
    * report appear. The same command sent to a run still cycling would abort it, which is why the
    * check is here rather than trusted to the caller.
    *
+   * The published status only decides whether to *ask*; the decision to send is made on a
+   * `STATUS?` read inside the same operation, so nothing can come between the check and the
+   * `CANCEL`. The run follower calls this straight off a poll, but **Open run** calls it on a
+   * user's click, which can come long after the last poll (or with polling switched off) — and a
+   * run started at the touchscreen since then would be aborted by a `CANCEL` sent on the old answer.
+   *
    * Resolves only once the instrument has *released* the run (`CfxDevice.releaseRun`) — `ended`
    * and the report are written a second or two after the `CANCEL`, and the caller is about to
    * collect them. `onStatus` keeps the published status live meanwhile, as for {@link cancelRun}.
+   * True only when a run was actually released.
    */
   async acknowledgeFinishedRun(): Promise<boolean> {
     const current = this.#state.status;
     if (!current || !isFinishedRun(current)) return false;
-    const res = await this.run("Acknowledging the finished run", (d) =>
-      d.releaseRun({ onStatus: (s) => this.#set({ status: s }) }),
-    );
-    if (res) await this.refreshStatusNow();
-    return res !== undefined;
+    const released = await this.run("Acknowledging the finished run", async (d) => {
+      const now = await d.status();
+      this.#set({ status: now });
+      if (!isFinishedRun(now)) return false;
+      await d.releaseRun({ onStatus: (s) => this.#set({ status: s }) });
+      return true;
+    });
+    if (released) await this.refreshStatusNow();
+    return released === true;
   }
 
   async runAction(name: CfxCommandName, spec: { label: string; command: string }) {
