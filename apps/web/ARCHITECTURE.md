@@ -1597,6 +1597,13 @@ restored from IndexedDB usually comes back with its permission reset to `prompt`
 header carries a **Grant access** button: `requestPermission` needs a user gesture, and the click
 supplies one.
 
+Nor can the app count on `queryPermission` to answer at all — Chrome has been seen leaving it
+pending forever on a folder it reported as granted. So `useDiskTree`'s `readFolders` shows the
+folder list without awaiting it, and the **listing is the authority**: a folder that lists is
+`granted`, one whose listing throws `NotAllowedError` is `prompt` (and gets the button), and a
+query that does answer only confirms one or the other. Waiting on every answer first left the
+whole folder pane, `samples` included, empty behind one silent hang.
+
 ## Views
 
 - **Overview** — the shared file toolbar (download/edit/clone, see "The Overview toolbar" below)

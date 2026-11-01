@@ -34,6 +34,7 @@ import {
   addFolder as pickFolder,
   folderPermission,
   invalidateListings,
+  isPermissionError,
   listDirectory,
   listFolders,
   removeFolder,
@@ -179,6 +180,17 @@ export function useDiskTree(
    */
   const expanded = useRef(new Set<string>());
 
+  /** Record what is now known about a disk folder's permission — from the browser's answer to
+   * `queryPermission`, or from a listing that just succeeded or was refused. Leaves the list
+   * untouched when nothing changes, since every new `folders` array re-runs the expansion effect. */
+  const setPermission = useCallback((label: string, permission: PermissionState) => {
+    setFolders((prev) =>
+      prev.some((f) => f.label === label && f.kind === "disk" && f.permission !== permission)
+        ? prev.map((f) => (f.label === label && f.kind === "disk" ? { ...f, permission } : f))
+        : prev,
+    );
+  }, []);
+
   const load = useCallback(async (label: string, path: readonly string[]) => {
     const key = nodeKey(label, path);
     // The bundled folder is already in memory and is flat, so there is nothing to read and no
@@ -197,15 +209,20 @@ export function useDiskTree(
     try {
       // A repository is listed over the network and a disk folder over a directory handle; both
       // answer the same one-directory-level question, so the node knows nothing about which it is.
-      const entries = isGithubFolder(label)
-        ? await listGithubDirectory(label, path)
-        : await listDirectory(label, path);
+      const github = isGithubFolder(label);
+      const entries = github ? await listGithubDirectory(label, path) : await listDirectory(label, path);
       setNodes((prev) => new Map(prev).set(key, { entries, pending: false, error: null }));
+      // A folder that just listed is readable, whatever `queryPermission` has (or hasn't) said —
+      // see `readFolders`.
+      if (!github) setPermission(label, "granted");
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       setNodes((prev) => new Map(prev).set(key, { entries: null, pending: false, error: message }));
+      // …and one the browser refused needs its grant back, which is what puts the Grant access
+      // button on it. This is the answer that counts when `queryPermission` never gives one.
+      if (!isGithubFolder(label) && isPermissionError(e)) setPermission(label, "prompt");
     }
-  }, []);
+  }, [setPermission]);
 
   /** Every directory node currently on screen: the expanded ones plus each folder's selected one.
    * What a re-read has to cover. */
@@ -218,15 +235,24 @@ export function useDiskTree(
     // Granted folders first, then the repositories the app has been pointed at, then `samples`
     // last always — so the app's own files never sit above the user's — which is also the whole
     // list on a browser that can't do disk folders at all.
+    //
+    // **The list goes up before any permission is known**, and each folder's answer lands on its
+    // own. `queryPermission` has been seen never to settle in Chrome, on a folder the browser
+    // itself reported as granted — and awaiting every answer before showing anything meant that
+    // one silent hang emptied the whole pane, `samples` included, with nothing in the console.
+    // So the answer is never awaited: a folder starts out with whatever was last known about it
+    // (assumed readable on first sight), the listing `load` starts for it settles the question
+    // either way, and a `queryPermission` that does answer just confirms it. This also keeps
+    // `add` and `grant`, which await this, from inheriting the hang.
     const stored = supported ? await listFolders() : [];
-    setFolders([
-      ...(await Promise.all(
-        stored.map(async (f) => ({
-          label: f.label,
-          permission: await folderPermission(f.label),
-          kind: "disk" as const,
-        })),
-      )),
+    setFolders((prev) => [
+      ...stored.map((f) => ({
+        label: f.label,
+        permission:
+          prev.find((p) => p.label === f.label && p.kind === "disk")?.permission ??
+          ("granted" as PermissionState),
+        kind: "disk" as const,
+      })),
       ...listGithubFolders().map((f) => ({
         label: f.label,
         // Nothing to ask a browser for: a public repository needs no permission and a private one
@@ -236,7 +262,14 @@ export function useDiskTree(
       })),
       samplesFolder,
     ]);
-  }, [supported]);
+    for (const f of stored) {
+      void folderPermission(f.label).then(
+        (permission) => setPermission(f.label, permission),
+        // A query that throws tells us nothing the listing won't; leave the folder as it is.
+        () => {},
+      );
+    }
+  }, [supported, setPermission]);
 
   useEffect(() => {
     void readFolders();

@@ -7656,6 +7656,43 @@ async function folderChecks(chrome, origin) {
     JSON.stringify(reloaded.reads),
   );
 
+  // ── A permission query that never answers ──────────────────────────────────────────────────
+  // Seen in real Chrome, on a folder the browser itself showed as granted: `queryPermission`
+  // simply never settles. The folder list used to wait on every folder's answer before showing
+  // any of them, so the whole lower pane — `samples` too — stayed empty, with a clean console.
+  // Installed before the document so the app's first query is the one that hangs.
+  const { identifier: hangScript } = await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `FileSystemHandle.prototype.queryPermission = () => new Promise(() => {});`,
+  });
+  await navigateBlank(cdp);
+  await cdp.send("Page.navigate", { url: origin });
+  await waitFor(() => cdp.eval("document.readyState==='complete'"), { what: "reload" });
+  await waitFor(() => cdp.eval(`!!document.querySelector(".filechip")`), {
+    what: "the app to come back holding its file",
+  });
+  await clickTab(cdp, "Files");
+  const hung = await waitValue(
+    () =>
+      cdp
+        .eval(
+          `JSON.stringify({
+             disk: !!document.querySelector("${DISK}"),
+             builtin: !!document.querySelector(".folders__folder--builtin"),
+             grant: [...document.querySelectorAll("${DISK} button")].some((b) => /Grant access/.test(b.textContent)),
+             files: [...document.querySelectorAll("${FILES} .folders__name")].map((b) => b.textContent.trim()),
+           })`,
+        )
+        .then(JSON.parse),
+    (s) => s.disk && s.files.length > 0,
+    { timeout: 10000, what: "the folders while queryPermission hangs" },
+  );
+  check(
+    "A folder whose permission query never answers is still listed, readable, beside samples",
+    hung.disk && hung.builtin && !hung.grant && hung.files.includes("nested.zpcr"),
+    JSON.stringify(hung),
+  );
+  await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: hangScript });
+
   // ── Double-clicking a file the app has never seen ──────────────────────────────────────────
   // The gesture has to work on a file that is only on disk too, which means reading it before
   // there is anything to open. `top.zpcr` has been sitting in the root untouched all along.
