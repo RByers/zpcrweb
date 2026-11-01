@@ -28,6 +28,10 @@ is done locally, with worktrees branched from local `main`, and fast-forwarded i
 The operator does manual testing and pushes upstream to deploy live when good, never the agent.
 
 - Create worktrees on branches forked from the local `main` branch and do development there.
+  Put them under `.claude/worktrees/<branch>` (`git worktree add .claude/worktrees/<branch> -b
+  <branch> main`) — never a sibling of the checkout. That path is gitignored and excluded from
+  the root `vitest.config.ts`, and it stays inside the project, which agent tools may confine
+  themselves to.
 - After a worktree is created, double check that it's up to date with local `main` and rebase if
   necessary to prevent working on stale code.
 - Copy the local `secrets.json` into the worktree after creation. It's .gitignored to keep
