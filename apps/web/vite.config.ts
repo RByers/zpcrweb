@@ -119,7 +119,9 @@ function samples(): Plugin {
 
 export default defineConfig({
   plugins: [react(), samples()],
-  server: { port: 5173, host: true },
+  // `host: true` listens on the LAN; Vite still rejects any Host header but localhost/IPs (its
+  // DNS-rebinding guard), so the dev machine's own hostname has to be named to be reachable by it.
+  server: { port: 5173, host: true, allowedHosts: ["argus"] },
   resolve: {
     alias: {
       // Before the bare entry: an alias matches a prefix, so `@zpcrweb/core` alone would
