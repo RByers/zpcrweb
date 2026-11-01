@@ -19,6 +19,21 @@ Core was measured and left alone — 11.3 s of work parallelised into 6.2 s of w
 only `zpcrwebSettings` (3.1 s) and `pcrd` (3.1 s) above a second, both dominated by real
 archive round-trips. There is nothing there worth trading clarity for.
 
+### Sharing the machine
+
+Core's wall time has since been traded back on purpose. The suite now usually runs on a modest
+server (Core Ultra 5 125H: 18 logical CPUs, but 4 P-cores + 10 E-cores; 14 GB) shared with several
+interactive agent sessions, and vitest's default of one fork per core — 17 there — made those
+sessions lag while it ran. `packages/core/vitest.config.ts` therefore:
+
+| setting | why |
+|---|---|
+| `maxWorkers: 4` | measured: 2 → 20.2 s, **4 → 11.4 s**, 6 → 10.1 s, 17 → 8.0 s. Past 4 the extra forks buy ~3 s for twice the memory (0.9 GB vs 1.9 GB). |
+| nice +5 from the caller | the run yields to the session that started it under contention but still gets about a third of its CPU share, so it is not starved; on an idle box it costs nothing. |
+
+The browser suite needed neither: it drives one headless Chrome through its groups in sequence
+and peaked at a load average of 2.25.
+
 ## What was changed
 
 ### 1. The suite leaked a Chrome tab per check group
