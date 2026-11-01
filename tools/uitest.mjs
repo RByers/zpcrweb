@@ -7665,10 +7665,15 @@ async function folderChecks(chrome, origin) {
   // being counted are. A double-click would navigate away once its read settled, which is a race
   // against the tab click that would follow it.
   await cdp.eval(`${nameBtn("archived.zpcr")}?.click()`);
-  await waitFor(() => cdp.eval(`document.querySelectorAll(".filesview__row").length === 3`), {
+  // Waited for by name and in storage, not by a row count: the runs folder already holds three
+  // open files, so a count of three was true before this click landed, and the reload below then
+  // raced the file's catalog write — four rows or three, depending on which won.
+  await waitFor(async () => (await catalogNames(cdp)).includes("archive/archived.zpcr"), {
     timeout: 10000,
     what: "the second folder's file to open",
   });
+  /** Every open file, in both folders — what the lapse below must leave listed, and the grant read back. */
+  const held = (await catalogNames(cdp)).length;
 
   // A folder grant does not survive a reload unless the browser has been told to keep it, so this
   // is the *ordinary* state of a disk-backed file the morning after — and the state the app used
@@ -7720,7 +7725,7 @@ async function folderChecks(chrome, origin) {
   const lapsedState = await lapsed();
   check(
     "A file whose folder permission has expired stays listed, with a read-error badge",
-    lapsedState.rows === 3 && lapsedState.badges === 3,
+    lapsedState.rows === held && lapsedState.badges === held,
     JSON.stringify(lapsedState),
   );
   check("…and says so on the row rather than in an error banner", lapsedState.banner === false);
@@ -7735,7 +7740,7 @@ async function folderChecks(chrome, origin) {
   const retried = await lapsed();
   check(
     "…and clicking it retries rather than dropping it",
-    retried.rows === 3 && retried.badges === 3 && retried.banner === false,
+    retried.rows === held && retried.badges === held && retried.banner === false,
     JSON.stringify(retried),
   );
 
@@ -7747,7 +7752,7 @@ async function folderChecks(chrome, origin) {
   await cdp.eval(`document.querySelector(".filesview__row").click()`);
   // The chips are the signal that the reads actually finished — a badge clears the moment its
   // file lands in the loaded set, and the file bar is drawn from that same set.
-  await waitFor(() => cdp.eval(`document.querySelectorAll(".filechip").length === 3`), {
+  await waitFor(() => cdp.eval(`document.querySelectorAll(".filechip").length === ${held}`), {
     timeout: 20000,
     what: "every file to be read back in",
   });
@@ -7759,7 +7764,7 @@ async function folderChecks(chrome, origin) {
   const chipsBack = await cdp.eval(`document.querySelectorAll(".filechip").length`);
   check(
     "Granting access back reads in every open file, in every folder — not just the one clicked",
-    granted.rows === 3 && granted.badges === 0 && chipsBack === 3,
+    granted.rows === held && granted.badges === 0 && chipsBack === held,
     JSON.stringify({ ...granted, chips: chipsBack }),
   );
 
