@@ -274,7 +274,9 @@ invisible in a screenshot), or its `displayLabelForFluorCurve` and the `displayL
 it through `lib/uplot/chart.ts`/`meltChart.ts` (what a curve of a two-dye target is called),
 `state/writeThrottle.ts`, `state/useZpcrStore.ts`'s
 `modifiedIds`/`markDownloaded`/`setProtocolText`/`pendingWells` (the `#wells=` link, with core's
-`parseWellSelection`), its settings seeding or `fileKind`, or view selection.
+`parseWellSelection`), its settings seeding or `fileKind`, or view selection — or when you give
+something a `cursor: pointer` that isn't a `<button>`/`<summary>` (`theme.css`'s `user-select` rule,
+swept by `clickTargetSelectChecks`).
 
 ### Don't write a fixed `sleep` into a check
 

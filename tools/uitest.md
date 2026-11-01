@@ -21,7 +21,8 @@ address bar), the rail chips' interaction contract, the Curves table's sort and 
 threshold drag handles and Cq markers, the protocol editor's click-to-edit / insert / delete / undo
 contract, the plate editor's selection and clipboard behavior, the `.alf` run report's derived
 columns, run staging and naming, view selection per file kind, file closing and IndexedDB cleanup,
-and the disk-backed folder route — whose directory picker cannot be driven from CDP, so an
+that no click target's label can be selected by a double-click (`clickTargetSelectChecks`, a sweep
+of every view's computed styles), and the disk-backed folder route — whose directory picker cannot be driven from CDP, so an
 origin-private (OPFS) directory stands in for it.
 
 It also runs a **whole experiment on a simulated instrument** (`mockInstrumentChecks`): a real

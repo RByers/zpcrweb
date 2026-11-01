@@ -3248,6 +3248,13 @@ response curves, not channel numbers.
 
 - `theme.css` holds the dark-only design tokens (surfaces, ink, neon accents, channel
   palette, fonts). `app.css` holds layout + component styles.
+- **Click targets are `user-select: none`; content is not.** `theme.css` sets it once on the
+  native controls (`button`, `summary`, `select`, `[role=button]`, `[role=tab]`, checkbox/radio/
+  range inputs and the labels wrapping them), so a double-click on a toggle never paints a
+  selection. Anything else given `cursor: pointer` in `app.css` (a button-styled `<a>`, the
+  `.dropzone` `<div>`) declares it beside the cursor. Deliberately selectable: plain links in
+  running text, and the clickable data rows of the traffic log and the Files table.
+  `uitest.mjs`'s `clickTargetSelectChecks` sweeps every view for a pointer target that misses it.
 - Layout is **container-query driven** (`app__main` is the query container): the Curves rail
   sits beside the chart on wide screens and stacks above it under ~720px (a tighter step at
   ~560px trims padding and drops Overview's info table and definition lists to one column); the

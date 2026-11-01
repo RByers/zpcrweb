@@ -238,6 +238,7 @@
   font-size: 13px;
   text-decoration: none;
   cursor: pointer;
+  user-select: none;
   transition: border-color 120ms, background 120ms, box-shadow 120ms;
 }
 .about__example:hover,
@@ -277,6 +278,7 @@
   border-radius: var(--radius);
   color: var(--ink-2);
   cursor: pointer;
+  user-select: none;
   transition: border-color 120ms, background 120ms, box-shadow 120ms;
 }
 .dropzone--large {
@@ -823,6 +825,8 @@
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
+/* Clickable, but left selectable unlike every other click target (theme.css): a row is a file's
+   name, kind and dates, which are worth copying. */
 .filesview__row {
   cursor: pointer;
 }
@@ -3409,6 +3413,9 @@
 .usblog__tbl {
   width: 100%;
 }
+/* Clickable, but left selectable unlike every other click target (theme.css): a row is one item
+   of the log — offset, time, message — which is exactly what gets copied out of a raw view. Its
+   ▸ toggle is a `<button>`, so that much is unselectable. */
 .usblog__row {
   cursor: pointer;
 }

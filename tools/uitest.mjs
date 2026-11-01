@@ -847,6 +847,91 @@ const clickTab = async (cdp, label) => {
 };
 
 /**
+ * Every click target on screen whose label text a double-click would select, as `tag.class
+ * "text"` strings — empty when the page is clean.
+ *
+ * The rule (theme.css) is that what is clicked rather than read is `user-select: none`, and CSS
+ * can't enforce it: the native controls get it by element there, while a `<div>` or `<a>` given a
+ * pointer cursor needs it said again beside the cursor, and nothing notices when it isn't. So this
+ * checks the rendered result instead — any element with its own text and a pointer cursor must
+ * resolve to unselectable. `user-select`'s computed `auto` defers to the parent, hence the walk up
+ * to the first ancestor that says something.
+ *
+ * The data rows theme.css deliberately leaves selectable are exempt, but not the controls inside
+ * them: the traffic log's ▸ toggle sits in a selectable row, and is exactly what this was for. So
+ * is a plain link in running text (an unclassed `<a>`, pointer by the browser's default): it is
+ * part of the sentence. A link styled as a button wears a class, and is checked.
+ */
+const SELECTABLE_CLICK_TARGETS = `(() => {
+  const SELECTABLE_ROWS = ".usblog__row, .filesview__row";
+  const CONTROLS = 'button, summary, select, [role="button"], [role="tab"], label';
+  const selectable = (el) => {
+    for (let e = el; e; e = e.parentElement) {
+      const v = getComputedStyle(e).userSelect;
+      if (v !== "auto") return v !== "none";
+    }
+    return true;
+  };
+  const found = [];
+  for (const el of document.querySelectorAll("body *")) {
+    const ownText = [...el.childNodes]
+      .filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join("").trim();
+    if (!ownText || !el.getClientRects().length) continue;
+    if (getComputedStyle(el).cursor !== "pointer" || !selectable(el)) continue;
+    if (el.closest(SELECTABLE_ROWS) && !el.closest(CONTROLS)) continue;
+    if (el.closest("a:not([class])")) continue;
+    const cls = [...el.classList].map((c) => "." + c).join("");
+    found.push(el.tagName.toLowerCase() + cls + ' "' + ownText.slice(0, 30) + '"');
+  }
+  return JSON.stringify([...new Set(found)]);
+})()`;
+
+/** {@link SELECTABLE_CLICK_TARGETS} for whatever is on screen, once it has stopped rendering. */
+const selectableClickTargets = async (cdp, where) =>
+  JSON.parse(
+    await waitStable(() => cdp.eval(SELECTABLE_CLICK_TARGETS), {
+      quiet: 300,
+      what: `${where} to finish rendering`,
+    }),
+  );
+
+/**
+ * No click target's label can be selected (theme.css's `user-select` rule), on the welcome screen
+ * and on every view of a loaded run. A selectable label is the double-click that paints a
+ * highlight across a toggle and its neighbours — easy to miss, since nothing is broken but the
+ * look of it, and it comes back whenever a new clickable `<div>` forgets the declaration.
+ * `usbTrafficViewChecks` sweeps the traffic log's rows too, which no tab here reaches.
+ */
+async function clickTargetSelectChecks(chrome, origin) {
+  console.log("\nclick targets are unselectable");
+  const cdp = await openPage(chrome.base, origin);
+  await emptyReload(cdp, origin);
+  await waitFor(
+    () => cdp.eval(`!![...document.querySelectorAll("button")].find((b) => /Connect an instrument/i.test(b.textContent))`),
+    { what: "the welcome screen" },
+  );
+  const welcome = await selectableClickTargets(cdp, "the welcome screen");
+  check("The welcome screen's click targets can't be selected", welcome.length === 0, welcome.join(", "));
+
+  await loadFile(cdp, ZPCR);
+  const tabs = JSON.parse(
+    await cdp.eval(`JSON.stringify([...document.querySelectorAll('.viewbar [role="tab"]')]
+      .filter((b) => !b.disabled).map((b) => b.textContent.trim()))`),
+  );
+  const bad = [];
+  for (const tab of tabs) {
+    await clickTab(cdp, tab);
+    for (const t of await selectableClickTargets(cdp, `the ${tab} view`)) bad.push(`${tab}: ${t}`);
+  }
+  check(
+    `…nor any on a loaded run's views (${tabs.join(", ")})`,
+    tabs.length > 3 && bad.length === 0,
+    bad.join(", "),
+  );
+  cdp.close();
+}
+
+/**
  * The Calibration view's default selection. A run ships a `.Dcal` for every dye Bio-Rad sells on
  * both tube types (28 files in the samples here), and the view is only useful because it starts
  * with the handful the analysis actually reads — this plate's fluorophores on this plate's tube
@@ -2960,6 +3045,12 @@ async function usbTrafficViewChecks(chrome, origin, path) {
     `!!document.querySelector('[data-item="${reply.meaning.replyTo}"]')?.classList.contains('is-open')`,
   );
   check("…and leads to the request it answers", opened === 2 && requestOpen, `open: ${opened}`);
+
+  // The ▸ toggles this view is made of, and the chips in an opened item, are click targets whose
+  // labels a double-click used to select (theme.css's `user-select` rule); the rows themselves
+  // stay selectable, being the log's own content.
+  const loose = await selectableClickTargets(cdp, "the traffic log");
+  check("…and no toggle or chip in the log can be selected by a double-click", loose.length === 0, loose.join(", "));
 
   // The download is the stored records, from Decoded as from any mode — but saved as a `.usblog`,
   // the extension the app opens as a log, not under the archive's `.bin` entry name.
@@ -8731,6 +8822,7 @@ async function main() {
     // First, while IndexedDB is still empty and the welcome screen is showing.
     makeDupe();
     await loadChecks(chrome, origin);
+    await clickTargetSelectChecks(chrome, origin);
     await headerFitChecks(chrome, origin);
     await routingChecks(chrome, origin, pw);
     await rightAxisChecks(chrome, origin);

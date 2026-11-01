@@ -90,6 +90,28 @@ button:focus-visible {
   outline-offset: 1px;
 }
 
+/* A control's label is chrome, not content: nobody copies the text off a button, and when it is
+   selectable a double-click (a ▸ toggle opened and closed again, a sort header clicked twice)
+   paints a selection across it and whatever sits beside it. So everything clicked, rather than
+   read, is unselectable here once, by element and role — which covers every `<button>` and
+   `<summary>` in the app whatever class it wears. A clickable thing that is none of these (a link
+   styled as a button, a `<div>` drop target) says `user-select: none` beside its own
+   `cursor: pointer` in app.css. Not applied to plain links in running text, nor to clickable rows
+   that hold data (the traffic log's, the Files table's) — their text is the content someone may
+   well want to copy. The browser
+   test's `clickTargetSelectChecks` sweeps the rendered views for any pointer target this misses. */
+button,
+summary,
+select,
+[role="button"],
+[role="tab"],
+input[type="checkbox"],
+input[type="radio"],
+input[type="range"],
+label:has(> input[type="checkbox"], > input[type="radio"]) {
+  user-select: none;
+}
+
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
