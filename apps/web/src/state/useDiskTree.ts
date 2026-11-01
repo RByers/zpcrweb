@@ -237,13 +237,15 @@ export function useDiskTree(
     // list on a browser that can't do disk folders at all.
     //
     // **The list goes up before any permission is known**, and each folder's answer lands on its
-    // own. `queryPermission` has been seen never to settle in Chrome, on a folder the browser
-    // itself reported as granted — and awaiting every answer before showing anything meant that
-    // one silent hang emptied the whole pane, `samples` included, with nothing in the console.
+    // own. Nothing guarantees `queryPermission` answers promptly: Chrome was seen to stall on it
+    // (no answer within 3 s, on a folder it reported as granted, just after the folder was
+    // picked — the same query answered in 0 ms after a reload), and awaiting every answer before
+    // showing anything meant that one stall emptied the whole pane, `samples` included, with
+    // nothing in the console for as long as it lasted.
     // So the answer is never awaited: a folder starts out with whatever was last known about it
     // (assumed readable on first sight), the listing `load` starts for it settles the question
     // either way, and a `queryPermission` that does answer just confirms it. This also keeps
-    // `add` and `grant`, which await this, from inheriting the hang.
+    // `add` and `grant`, which await this, from inheriting the stall.
     const stored = supported ? await listFolders() : [];
     setFolders((prev) => [
       ...stored.map((f) => ({

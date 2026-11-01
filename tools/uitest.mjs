@@ -7656,11 +7656,13 @@ async function folderChecks(chrome, origin) {
     JSON.stringify(reloaded.reads),
   );
 
-  // ── A permission query that never answers ──────────────────────────────────────────────────
+  // ── A permission query that doesn't answer ─────────────────────────────────────────────────
   // Seen in real Chrome, on a folder the browser itself showed as granted: `queryPermission`
-  // simply never settles. The folder list used to wait on every folder's answer before showing
-  // any of them, so the whole lower pane — `samples` too — stayed empty, with a clean console.
-  // Installed before the document so the app's first query is the one that hangs.
+  // stalled (no answer within 3 s, just after the folder was picked; prompt again after a
+  // reload). The folder list used to wait on every folder's answer before showing any of them,
+  // so the whole lower pane — `samples` too — stayed empty, with a clean console. Stubbed here
+  // never to settle, the limiting case of a stall. Installed before the document so the app's
+  // first query is the one that stalls.
   const { identifier: hangScript } = await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
     source: `FileSystemHandle.prototype.queryPermission = () => new Promise(() => {});`,
   });
@@ -7687,7 +7689,7 @@ async function folderChecks(chrome, origin) {
     { timeout: 10000, what: "the folders while queryPermission hangs" },
   );
   check(
-    "A folder whose permission query never answers is still listed, readable, beside samples",
+    "A folder whose permission query doesn't answer is still listed, readable, beside samples",
     hung.disk && hung.builtin && !hung.grant && hung.files.includes("nested.zpcr"),
     JSON.stringify(hung),
   );
