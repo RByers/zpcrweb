@@ -333,6 +333,18 @@ const COOLDOWN: RecordingSpec = {
 // ---- the emulator, seeded to look like that instrument ------------------------------------
 
 /**
+ * How far the instrument's wall clock is from this machine's, in ms: the zone the session gave it
+ * with `SetDateTime`, less this process's own zone at the time of the recording. A timestamp the
+ * instrument wrote names no zone, so reading it here (`parseAlf`'s `startedAt`) lands this much
+ * after the instant it was written; adding it to a recording instant gives the same reading.
+ * Zero when the session set no zone, or when the test runs in the instrument's.
+ */
+function zoneShiftMs(rec: Recording): number {
+  const localOffsetMin = -rec.startedAt.getTimezoneOffset();
+  return ((rec.zoneOffsetMin ?? localOffsetMin) - localOffsetMin) * 60_000;
+}
+
+/**
  * An emulator whose `CurrentRun` holds what the recording's instrument held, in the order it
  * listed it — so the listing string, and with it the length `GETFILESLEN` answers, is comparable
  * to the real one rather than merely the same length by luck — and whose block and lid sit where
@@ -352,11 +364,9 @@ function seededEmulator(spec: RecordingSpec, rec: Recording): CfxEmulator {
   // `SetDateTime` (§11). So its start is the recording's, shifted by the difference between the
   // zone the session set and this machine's — which makes its local time the instrument's, and
   // its report's name comparable, wherever the test runs.
-  const localOffsetMin = -rec.startedAt.getTimezoneOffset();
-  const zoneShiftMs = ((rec.zoneOffsetMin ?? localOffsetMin) - localOffsetMin) * 60_000;
   const emulator = createCfxEmulator({
     clock,
-    startedAt: new Date(rec.startedAt.getTime() + zoneShiftMs),
+    startedAt: new Date(rec.startedAt.getTime() + zoneShiftMs(rec)),
     initialRunFolder,
     data: spec.plateReads ? recordedRunData(rec.archive) : null,
     temperatures: { blockC: Number(idle[0]), lidC: Number(preheating[1]) },
@@ -1097,10 +1107,12 @@ describe("the emulator against the heat-block session with its cool-down", () =>
     const shape = (r: typeof real) => r.steps.map((x) => [x.repeat, x.stepNumber, x.setpointText, x.holdSeconds]);
     expect(shape(mine)).toEqual(shape(real));
 
-    // The clock. The header starts at `RemoteRun` on both, to the second.
+    // The clock. The header starts at `RemoteRun` on both, to the second. Both reports are read on
+    // the instrument's wall clock (the emulator's is seeded to it), so `RemoteRun` is too.
     const realStart = real.header.startedAt!.getTime();
     const myStart = mine.header.startedAt!.getTime();
-    const remoteRunAt = cooldown.rec.startedAt.getTime() + exchange("RemoteRun").atMs;
+    const remoteRunAt =
+      cooldown.rec.startedAt.getTime() + exchange("RemoteRun").atMs + zoneShiftMs(cooldown.rec);
     expect(Math.abs(realStart - remoteRunAt)).toBeLessThanOrEqual(1_000);
     expect(Math.abs(myStart - realStart)).toBeLessThanOrEqual(2_000);
     // Step 1 is stamped as the run appears, before the preheat: 2 s in on the instrument, the start
