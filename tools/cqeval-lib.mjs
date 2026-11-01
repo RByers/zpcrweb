@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { basename, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
+import { CHROME } from "./harness.mjs";
 import {
   applyRefiner,
 
@@ -335,7 +336,7 @@ export function writePlots(scored, outDir, { perSheet = 24, filter = () => true,
 }
 
 function shoot(htmlPath, pngPath, w, h, chrome) {
-  const bin = chrome ?? process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+  const bin = chrome ?? CHROME;
   const profile = join(process.env.CLAUDE_JOB_DIR ? join(process.env.CLAUDE_JOB_DIR, "tmp") : tmpdir(), `cqeval-chrome-${process.pid}`);
   execFileSync(
     bin,

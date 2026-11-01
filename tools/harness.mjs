@@ -12,9 +12,22 @@ import { dirname, resolve, join } from "node:path";
 
 export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-const CHROME =
+// Where Chrome lives by convention: the macOS app bundle, then the Linux package paths
+// (`google-chrome-stable` is the real binary's wrapper; `google-chrome` a symlink to it). The
+// first that exists wins; `CHROME_PATH` overrides them all.
+const CHROME_CANDIDATES = [
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/usr/bin/google-chrome-stable",
+  "/usr/bin/google-chrome",
+  "/opt/google/chrome/chrome",
+];
+
+/** The Chrome binary to launch: `CHROME_PATH`, else the first conventional install found. */
+export const CHROME =
   process.env.CHROME_PATH ??
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+  CHROME_CANDIDATES.find((p) => existsSync(p)) ??
+  // Nothing at a known path: let spawn search PATH, and fail naming the binary if absent.
+  "google-chrome";
 
 // Chrome's auto-updater child holds stdout open and makes runs look like a hang long after the
 // page is done; the component-update/background-networking flags keep it from spawning.

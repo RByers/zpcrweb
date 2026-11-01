@@ -50,8 +50,10 @@ the root README, "Dev server ports").
 
 Chrome is launched `--headless=new`, always. This account has no interactive desktop session, so a
 headful Chrome has no display to open a window on: it hangs rather than showing anything, and
-nobody is watching a screen for it. Set `CHROME_PATH` if Chrome isn't at
-`/Applications/Google Chrome.app`.
+nobody is watching a screen for it. Chrome is found at
+the macOS app bundle (`/Applications/Google Chrome.app`) or the Linux package paths
+(`/usr/bin/google-chrome-stable`, `/usr/bin/google-chrome`, `/opt/google/chrome/chrome`), first
+hit wins, else `google-chrome` on `PATH`; set `CHROME_PATH` to override.
 
 ## The stubbed GitHub API
 

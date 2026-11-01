@@ -56,6 +56,6 @@ and show up as an extra file chip.
 
 ## Requirements
 
-Node and the system Chrome — no Puppeteer, no extra dependencies. Set `CHROME_PATH` if Chrome
-isn't at `/Applications/Google Chrome.app`. Chrome is always launched headless; see
-[`harness.md`](./harness.md) for the flags and why they matter.
+Node and the system Chrome — no Puppeteer, no extra dependencies. Chrome is found at the
+usual macOS or Linux (`google-chrome`) install path; set `CHROME_PATH` to override. It is always
+launched headless; see [`harness.md`](./harness.md) for the lookup, the flags and why they matter.
