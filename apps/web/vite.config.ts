@@ -117,11 +117,23 @@ function samples(): Plugin {
   };
 }
 
+/**
+ * Dev server ports (README, "Dev server ports"). 5173 and 5174 are the user's, forwarded to their
+ * laptop over SSH. Anything Claude Code starts (`CLAUDECODE=1`: the UI harness, an agent checking its
+ * own work) gets a random unforwarded port instead, unless `DEV_PORT=user` hands the server to the
+ * user. An explicit `--port`, as `tools/harness.mjs` passes, still overrides this.
+ */
+const forUser = !process.env.CLAUDECODE || process.env.DEV_PORT === "user";
+const devPort = (userPort: number) =>
+  forUser
+    ? { port: userPort, strictPort: true }
+    : { port: 20000 + Math.floor(Math.random() * 20000), strictPort: false };
+
 export default defineConfig({
   plugins: [react(), samples()],
-  // `host: true` listens on the LAN; Vite still rejects any Host header but localhost/IPs (its
-  // DNS-rebinding guard), so the dev machine's own hostname has to be named to be reachable by it.
-  server: { port: 5173, host: true, allowedHosts: ["argus"] },
+  // Localhost only: the user reaches it through an SSH port forward, never over the LAN.
+  server: { host: "localhost", ...devPort(5173) },
+  preview: { host: "localhost", ...devPort(5174) },
   resolve: {
     alias: {
       // Before the bare entry: an alias matches a prefix, so `@zpcrweb/core` alone would

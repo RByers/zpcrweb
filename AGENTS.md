@@ -197,6 +197,12 @@ usually does. When in doubt, one `uishot` run is cheap enough that it's not wort
 README.md describes what `tools/uishot.mjs` and `tools/uitest.mjs` are and what they cover; the
 rules for *using* them are here.
 
+**Dev server ports** (README, "Dev server ports"): a plain `npm run dev` run by an agent lands on a
+random port, so read the URL Vite prints. Only when asking the user to open the app in their
+browser, run `DEV_PORT=user npm run dev -w @zpcrweb/web` and give them `http://localhost:5173`.
+Stop any server you start once you're done with it, and never pass `--port 0` (Vite treats it as
+unset and takes 5173).
+
 ### `tools/uishot.mjs` — look at it
 
 Read the **single labelled contact sheet** it writes; don't take per-view screenshots, and capture
@@ -350,8 +356,8 @@ interactive desktop session, so a headful Chrome has no display to open a window
 or fail rather than showing anything, and nobody is watching a screen for it anyway. If the MCP is
 configured to launch headful, pass it a headless option rather than working around the hang.
 
-Other flags that matter when driving Chrome by hand: use a random port (never 5173 — the user may
-have a dev server running there), set `CHROME_PATH` if Chrome isn't at
+Other flags that matter when driving Chrome by hand: use a random port in 20000–39999 (never
+5100–5199, the user's dev server ports), set `CHROME_PATH` if Chrome isn't at
 `/Applications/Google Chrome.app`, and pass `--disable-component-update
 --disable-background-networking`. Without those two, Chrome's auto-updater spawns a child that
 holds stdout open and the run looks like a hang long after the page is done.

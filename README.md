@@ -265,7 +265,7 @@ Only formats the app can actually open are offered, by the same name filter a fo
 listed through — the `.xml` decodings and `.zip` exports beside them are not.
 
 ```sh
-npm run dev -w @zpcrweb/web      # start the dev server (http://localhost:5173)
+npm run dev -w @zpcrweb/web      # start the dev server (http://localhost:5173; see Dev server ports)
 npm run build -w @zpcrweb/web    # production build
 ```
 
@@ -378,6 +378,14 @@ npm run build -w @zpcrweb/web   # web production build (typechecks first)
 npm run test:ui                 # browser assertions (needs Chrome, ~100s; not part of npm test)
 ```
 
+### Dev server ports
+
+`npm run dev` serves on **5173** and `vite preview` on **5174**, bound to localhost only. These are
+the user's ports on argus, forwarded to their laptop over SSH (the registry for all projects is
+`argus-config/ports.md`), so `http://localhost:5173` on the laptop reaches it. Any server Claude
+Code starts, where `CLAUDECODE=1` is set, gets a random port in 20000–39999 instead, so an agent
+can't take the user's port. `DEV_PORT=user npm run dev -w @zpcrweb/web` forces the user's port.
+
 Local-only secrets (the CFX file decryption password) live in `secrets.json`, which is gitignored
 and never committed — `{ "cfxPassword": "…" }`. Tests load it via `packages/core/test/secrets.ts`;
 only tests that explicitly exercise the decryption pipeline need it (`describe.skipIf(!PW)`
@@ -389,7 +397,7 @@ touch the crypto.
 
 Two scripts drive a headless Chrome against the app, for two different jobs. They share
 `tools/harness.mjs` (the CDP client and dev-server/Chrome plumbing), boot their own dev server and
-browser on random ports (so they never collide with a server running on 5173), and load a sample
+browser on random ports (so they never collide with the user's dev server on 5173), and load a sample
 through the app's own file input.
 
 **`tools/uishot.mjs` — look at it.** One command, ~5s:
