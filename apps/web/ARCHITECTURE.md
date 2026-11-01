@@ -3348,8 +3348,7 @@ from a file, since the instrument has no library of its own to pick from (`usb.m
 
 **The rail is the instrument; the panel is the selected file.** `InstrumentRail` holds one
 *Instrument* block — the connect button, and directly under it every button that actuates the
-machine (Stop and Pause while a run is underway, then the lid/indicator grid), then the
-*Download run*/*Collect run* offer for a run the instrument is holding — followed by *Identity*,
+machine (Stop and Pause while a run is underway, then the lid/indicator grid) — followed by *Identity*,
 *Status* and a collapsed *Last run* (see "What the instrument last ran"). Nothing in it reads the
 selection, so a click on a chip changes nothing there. The rail used to carry Start at the head of an
 *Actions* section and a *Current run* section of the follower's state; both were about the selected
@@ -3725,34 +3724,21 @@ Three economies make the once-a-cycle refresh affordable:
   `ended`; `runProgressFromNames` tells the two cases apart, and an in-progress first sighting is
   pulled right away instead of waiting for the next plate read's transition.
 
-  **Not pulling it is not the same as not mentioning it.** That rule used to make connecting after
-  a run had finished a dead end: the rail reported `finished, 45 plate reads` and the only way to
-  actually get the run was **Open run**, inside a collapsed panel titled as a storage browser. So
-  the first listing now also asks whether the run in the folder is one this browser *has* — the
-  same ~8 KB identity read a pass does (`runIdentityFileNames`, then `isSameRun` against the file's
-  own `RunInfo.xml`, so the answer is exact rather than a guess from the name) — and when it isn't,
-  `RunWatchState.available` names it and the rail offers **Download run** beside its plate-read
-  count. Offered, not taken: it is a ~400 KB transfer over a slow channel that lands a file in the
-  bar. Clicking it runs an ordinary forced pass, which downloads the whole run because the app is
-  holding none of it. The offer is a property of the connection — it clears when the run lands, and
-  on disconnect — so a run deleted later reappears as an offer on the next connect rather than
-  being watched for continuously.
-
-  Two things the offer has to say honestly. When the file the run *belongs* to is already open —
-  the pending experiment it was started from, which holds none of the run yet and so cannot be
-  recognised by `isSameRun` — `available.into` names it, the text drops the "you don't have" claim
-  about a file sitting in the bar, and the button reads **Collect run**. And clicking either
-  acknowledges a finished run the instrument is still holding before it lists: §7.6's
-  acknowledgement is what makes the last plate read, the `ended` marker and the `.alf` report
-  appear, so collecting without it would file a run permanently one cycle short and reading as in
-  progress for ever. The end-of-run effect refuses to acknowledge a run it never saw cycling; a
-  click on this button is the consent that refusal was waiting for.
+  A finished run found this way is left on the instrument, unmentioned; the Files panel's **Open
+  run** is how to fetch it. The rail used to offer it with a *Download run* button, asking whether
+  the run was one this browser *has* — but "has" could only mean "open in the file bar", so the
+  offer called a run you'd saved to a mounted folder "a run you don't have". Answering properly
+  would mean opening every `.zpcr` in every folder to compare `RunInfo.xml`s, so the offer was
+  removed instead.
 
   **Stop is not what releases a held run.** It used to be shown in that state on the reasoning that
   it was, but `CfxDevice.cancelRun` deliberately stops *at* §7.6's finished-and-held state and
   hands the release to the acknowledgement path — so the button sat lit and enabled on an idle
   instrument and sent nothing. The rail's run controls now appear only while a run is actually
-  underway (`InstrumentRail`'s `showRunControls`), and collecting the run is what releases it.
+  underway (`InstrumentRail`'s `showRunControls`). A finished run the app never saw cycling is
+  not acknowledged by the app at all — the Files panel's **Open run** reads the folder as it
+  stands — so a run the instrument is still holding comes back without its last plate read, its
+  `ended` marker and its `.alf` report.
 - **The refresh doesn't steal the selection — except for the run's first file.** `addRunArchive`
   takes an `activate` option: ordinarily the refreshed file becomes active only if the user was already on the one it
   supersedes, which is what makes the Curves view grow a cycle at a time without dragging anyone
@@ -3762,8 +3748,7 @@ Three economies make the once-a-cycle refresh affordable:
   plate read's), and `App.tsx` ORs it into the store's own `activate` decision. Someone watching a
   run start wants it on screen, and there is no prior view of *that* run to preserve. (A run
   *found* already going on connect, which looks identical in the listing, does not set the flag —
-  only the live transition does.) A run pulled by clicking **Download run** sets it too, for the
-  same reason: it is a file the user just asked to exist.
+  only the live transition does.)
 
 **The whole bar locks to the running file, but only inside the Instrument view.** `App.tsx`'s
 `runningFileName` — the follower's `runningFile`, while that file is still open — scopes both
@@ -3836,11 +3821,10 @@ The components, under `components/instrument/` (`instrumentParts.tsx` holds the 
 - **`InstrumentRail`** — the left rail, reusing the Curves view's `.rail__*` vocabulary so the two
   read as the same kind of surface, and **only about the instrument** (see "The Instrument view"
   above). The *Instrument* block: the connect button, then every button that actuates the machine
-  — Stop/Pause while a run is underway, the `CFX_COMMANDS` grid and its last result — then the
-  *Download run*/*Collect run* offer. Then *Identity* (collapsed), *Status* (open, with the `poll`
+  — Stop/Pause while a run is underway, the `CFX_COMMANDS` grid and its last result. Then
+  *Identity* (collapsed), *Status* (open, with the `poll`
   switch) and *Last run* (`InstrumentLastRun`, collapsed). There is no *Actions* section and no
-  *Current run* section any more: Start and the follower's state moved to `InstrumentRun`, the
-  offer into the Instrument block. Status fields the protocol doesn't
+  *Current run* section any more: Start and the follower's state moved to `InstrumentRun`. Status fields the protocol doesn't
   name are either omitted or footnoted rather than labelled with a guess (the sample temperature is
   the live example). While a run is going, elapsed and estimated-remaining (`usb.md` §3.2 fields 8
   and 10) lead the section as a pair of larger timers — remaining is labelled and tooltipped as an

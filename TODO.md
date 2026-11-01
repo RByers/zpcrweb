@@ -154,8 +154,8 @@ algorithm, display smoothing) — each understood, none exercised by any sample 
         it. `downloadAvailable` ended in `check(true)`: forced, but `finalAssembly` defaulted to
         false, and `finalAssembly` was the only thing that attached the log. A run collected
         after the fact therefore *could not* get one whatever the switch said. The two booleans
-        are now one named `CheckReason` of four values, `download` is a completing pass like
-        `final`, and the broken combination cannot be spelled.
+        are now one named `CheckReason`, and the broken combination cannot be spelled. (The
+        Download button itself has since been removed, and `download` with it.)
       - **The end-of-run pass was being lost to a race** — not on the original list, and the
         cause for runs that *were* watched live to their last cycle, which is most of the three
         named below. A run's finish is also a step transition out of its last `PLATEREAD`, so

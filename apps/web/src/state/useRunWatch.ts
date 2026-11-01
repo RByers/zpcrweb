@@ -22,7 +22,6 @@ export type RunWatchState = RunFollowerState & {
   adopt: (fileName: string, experimentName?: string) => void;
   clearFinished: () => void;
   expectReportOnly: () => void;
-  downloadAvailable: () => Promise<void>;
 };
 
 export function useRunWatch(
@@ -86,7 +85,6 @@ export function useRunWatch(
       adopt: (id: string, experimentName?: string) => follower.adopt(id, experimentName),
       clearFinished: () => follower.clearFinished(),
       expectReportOnly: () => follower.expectReportOnly(),
-      downloadAvailable: () => follower.downloadAvailable(),
     }),
     [state, follower],
   );

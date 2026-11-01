@@ -386,50 +386,6 @@ export function InstrumentRail({
             )}
           </div>
         )}
-        {/* The run the instrument is holding that this browser hasn't got — the answer to
-            connecting after a run has finished, which is otherwise a dead end: a finished run is
-            never pulled on sight (`useRunWatch`), so without this the instrument would sit there
-            holding a run the user has no way of knowing they could have. It is a fact about what
-            the machine is holding, so it lives in the instrument block, under its buttons. Offered rather than taken: the transfer is ~400 KB over a slow channel and
-            lands a file in the bar, which is a thing to be asked for. */}
-        {connected && runWatch.available && (
-          <div className="instrument__offer">
-            <div className="instrument__offertext">
-              {/* Three claims, not two. A run whose own file is already open — the pending
-                  experiment it was started from, which holds none of the run yet — is not a run
-                  "you don't have", and saying so about a file sitting in the bar reads as a
-                  mistake. What is missing there is the data, and the offer names where it goes
-                  (`useRunWatch`'s `available.into`). */}
-              {runWatch.available.into
-                ? runWatch.available.inProgress
-                  ? "A run is in progress here. Collect it into your file for it:"
-                  : "The instrument is holding a finished run. Collect it into your file for it:"
-                : runWatch.available.inProgress
-                  ? "A run is in progress here and isn't in your files yet."
-                  : "The instrument is holding a finished run you don't have."}
-              <span className="instrument__offername mono">
-                {runWatch.available.into ?? runWatch.available.name}
-              </span>
-              <span className="instrument__offerreads">
-                {runWatch.available.plateReads} plate read
-                {runWatch.available.plateReads === 1 ? "" : "s"}
-              </span>
-            </div>
-            <button
-              className="btn btn--primary btn--sm"
-              disabled={!!busy}
-              title={
-                runWatch.available.into
-                  ? "Retrieve every file of this run from the instrument and add it to the " +
-                    "file it was started from."
-                  : "Retrieve every file of this run from the instrument and open it as a .zpcr."
-              }
-              onClick={() => void runWatch.downloadAvailable()}
-            >
-              {runWatch.available.into ? "Collect run" : "Download run"}
-            </button>
-          </div>
-        )}
       </div>
 
       {connected && info && (

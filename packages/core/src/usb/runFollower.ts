@@ -160,7 +160,7 @@ export interface HeldRun {
 }
 
 /**
- * Why the folder is being listed — and, since these are the *only* four reasons, what the pass
+ * Why the folder is being listed — and, since these are the *only* three reasons, what the pass
  * does about what it finds.
  *
  * | reason | lists because | forced? | attaches the traffic log? |
@@ -168,14 +168,13 @@ export interface HeldRun {
  * | `baseline` | a connection just came up | no | no |
  * | `edge` | a `PLATEREAD` step just ended | no | no |
  * | `final` | the run finished and was acknowledged | yes | yes |
- * | `download` | the user asked for the run on the instrument | yes | yes |
  *
  * This replaces a `check(force, finalAssembly)` whose two booleans were four combinations of which
- * three were used — and the fourth, forced-but-not-final, was how the Download button produced a
- * run with no traffic log in it however the "save log" switch was set. There is no way to spell
- * that combination any more.
+ * three were used — and the fourth, forced-but-not-final, was how a user-requested download once
+ * produced a run with no traffic log in it however the "save log" switch was set. There is no way
+ * to spell that combination any more.
  */
-export type CheckReason = "baseline" | "edge" | "final" | "download";
+export type CheckReason = "baseline" | "edge" | "final";
 
 /** Everything the follower believes, in one place — readable, printable and assertable. */
 export interface RunFollowerMemory {
@@ -311,31 +310,6 @@ export interface RunFollowerState {
    * idle-and-held).
    */
   finished: { name: string; totalS: number; fileName: string } | null;
-  /**
-   * A run sitting on the instrument that this browser **isn't holding** — what it is called and
-   * how far it got. Null whenever the folder's run is already in the file bar, or holds no run at
-   * all.
-   *
-   * This is the answer to "I connected after the run finished, where is it?". A finished run in
-   * the folder is deliberately never pulled on sight (see the module comment: it is usually the
-   * *previous* run, and a surprise 400 KB transfer plus an unrequested file is not what connecting
-   * asks for) — but saying nothing about it left the only way in as the Files panel's "Open run",
-   * behind a collapsed disclosure titled as a storage browser. So the fact is offered instead of
-   * acted on: the rail says a run is there and unheld, and {@link RunFollower.downloadAvailable}
-   * is the click.
-   *
-   * Costs the same ~8 KB identity read a pass already does (`runIdentityFileNames`), once per
-   * connection, and answers exactly — the run's own `RunInfo.xml` against the file's
-   * (`isSameRun`), not a guess from the name.
-   *
-   * `into` is the file the download would land in, when that is one the user already has open: the
-   * pending experiment this run was started from, which holds none of the run yet and so cannot be
-   * recognised by `isSameRun`. Saying "a run you don't have" about a run whose own file is sitting
-   * open in the bar reads as a mistake — the accurate claim is that the *data* hasn't been
-   * collected yet, and this is where it will go. Null when the run would arrive as a new file,
-   * which is the ordinary case.
-   */
-  available: { name: string; plateReads: number; inProgress: boolean; into: string | null } | null;
 }
 
 export interface RunFollowerPorts {
@@ -392,11 +366,10 @@ export interface RunFollowerPorts {
    *
    * `previousId` is the file this one supersedes, so the caller can decide whether to follow the
    * new copy (the user was looking at it) or leave the selection alone. `activate` overrides that:
-   * select this file whatever the user was looking at. It is true for the two files someone just
+   * select this file whatever the user was looking at. It is true for the file someone just
    * *caused to exist* and expects to be looking at — a run that **began while this session was
    * watching** (as opposed to one already going when the folder was first listed, which looks
-   * identical in the listing and is told apart only by the live `running` false→true edge), and a
-   * run the user asked for by clicking **Download run**.
+   * identical in the listing and is told apart only by the live `running` false→true edge).
    *
    * Returns the new file's id.
    */
@@ -437,7 +410,6 @@ export class RunFollower {
     fileName: null as string | null,
     runningFile: null as string | null,
     finished: null as RunFollowerState["finished"],
-    available: null as RunFollowerState["available"],
   };
 
   readonly #m: RunFollowerMemory = {
@@ -548,30 +520,6 @@ export class RunFollower {
     this.#set({ fileName: null, finished: null });
   }
 
-  /**
-   * Download the run on offer, whole — the rail's button.
-   *
-   * `identified` is cleared first so the pass re-derives which file the folder's run belongs to
-   * rather than trusting an answer from before the user asked.
-   */
-  async downloadAvailable(): Promise<void> {
-    this.#m.identified = false;
-    // Asked for, so it is what the user wants to be looking at when it lands — the same override
-    // a run starting during this session gets (see `onRun`'s `activate`).
-    this.#m.activateNext = true;
-    this.#set({ note: "Downloading the run on the instrument…" });
-    // A run that finished while this session wasn't watching is still *held* by the instrument
-    // (§7.6), and the folder is correspondingly short of the run's last moments: acknowledging is
-    // what makes the final plate read, the `ended` marker and the `.alf` report appear. Collecting
-    // without it would file a run missing its last cycle and reading as in progress for ever, with
-    // nothing left in the app to finish it. The finished-run rule deliberately won't acknowledge a
-    // run it never saw cycling — but this is the user asking for exactly this run, which is the
-    // consent that judgement was waiting for. Safe for the in-progress offer too:
-    // `acknowledgeFinishedRun` re-reads the status and sends nothing to a run still cycling.
-    await this.#session.acknowledgeFinishedRun();
-    await this.#check("download");
-  }
-
   // --- the transition --------------------------------------------------------------------------
 
   /**
@@ -599,10 +547,8 @@ export class RunFollower {
       this.#m.activateNext = false;
       this.#m.identified = false;
       this.#lastStatus = null;
-      // The offer belongs to a connection: it describes what is in the instrument's folder right
-      // now, and with the cable out there is nothing to download it from. `runningFile` is not
-      // reset: like `watchedRuns`, it is about the run, which goes on without the cable.
-      this.#set({ available: null });
+      // `runningFile` is not reset: like `watchedRuns`, it is about the run, which goes on without
+      // the cable.
       return;
     }
     this.#lastStatus = status;
@@ -865,9 +811,6 @@ export class RunFollower {
           return await this.#pull(dir.names, false);
         }
         this.#set({ note: "Watching for changes to the current run." });
-        // Not pulling it doesn't mean not mentioning it: if this is a run the app doesn't have,
-        // that is worth saying, with a button (see `RunFollowerState.available`).
-        await this.#checkAvailable(dir.names);
         return null;
       }
       // **The end-of-run pass is the one place a stale folder gets mistaken for a run.** It is
@@ -881,59 +824,18 @@ export class RunFollower {
       // `#finishNow` waits for before asking. So an unchanged
       // listing here is proof the folder is not this run's, and the finish collects the run's own
       // report instead (see `staleAtFinish`).
-      //
-      // `download` is exempt: the user named the run on the instrument, so an unchanged listing is
-      // simply the folder they pointed at.
       if (reason === "final" && !changed) {
         this.#m.staleAtFinish = true;
         this.#set({ note: "This run wrote no run folder — collecting its report instead." });
         return null;
       }
       this.#m.staleAtFinish = false;
-      const final = reason === "final" || reason === "download";
+      const final = reason === "final";
       if (changed || final) return await this.#pull(dir.names, final);
       return null;
     } finally {
       this.#m.pulling = false;
     }
-  }
-
-  /**
-   * Is the run in the folder one this browser is holding? Sets {@link RunFollowerState.available}
-   * to what it would download if not.
-   *
-   * The same identity read a pass does, for the case where there will be no pass: a folder holding
-   * a run that is over is left alone, so without this the app would know a run is there — the rail
-   * says `finished`, with a plate-read count — and never say whose it is or that it could be had.
-   * Answering costs ~8 KB and one round trip, once per connection.
-   */
-  async #checkAvailable(names: readonly string[]): Promise<void> {
-    const idNames = runIdentityFileNames(names);
-    if (idNames.length === 0) {
-      this.#set({ available: null }); // not a run folder at all — nothing to offer
-      return;
-    }
-    const files = await this.#session.fetchDirectoryFiles(CFX_CURRENT_RUN_DIR, idNames);
-    if (!files) return; // a failed read leaves the last answer standing; the rail reports it
-    const progress = runProgressFromNames(names);
-    const { held, adoptId } = this.#place(files);
-    if (held) {
-      if (progress.inProgress) this.#setRunning(held.id);
-      this.#set({ available: null }); // already in the bar, run and all — nothing to offer
-      return;
-    }
-    // The run's own file is open but holds none of it yet: still the file that run belongs to.
-    if (adoptId && progress.inProgress) this.#setRunning(adoptId);
-    this.#set({
-      available: {
-        name: adoptId ?? this.#freeName(zpcrNameFromRunFiles(files, this.#naming())),
-        plateReads: progress.plateReads,
-        inProgress: progress.inProgress,
-        // The same adoption `#pull` makes, so the offer says where the click will actually put the
-        // run rather than implying a file the user hasn't got.
-        into: adoptId,
-      },
-    });
   }
 
   #naming(): RunFolderNaming | undefined {
@@ -1009,8 +911,7 @@ export class RunFollower {
   /**
    * Fetch whatever this listing holds that the run's own file doesn't, and hand it over.
    *
-   * `finalAssembly` marks a pass that completes a run — the end-of-run one, and a download of a
-   * run that is already over — and does two things: it re-reads the {@link REFETCH_AT_END} files,
+   * `finalAssembly` marks a pass that completes a run — the end-of-run one — and does two things: it re-reads the {@link REFETCH_AT_END} files,
    * whose copies in the file are as old as the moment they first arrived, and it adds the session's
    * USB traffic log as an extra entry when the "save log" switch asks for one
    * (`CfxSession.trafficLogForRun` decides). Both belong to a completing pass only — every
@@ -1119,8 +1020,6 @@ export class RunFollower {
       if (id) this.#setRunning(id);
       this.#set({
         fileName: id,
-        // Whatever was on offer is now in the file bar — this pass is what installed it.
-        ...(id ? { available: null } : {}),
         note: `Updated at ${new Date().toLocaleTimeString()} — ${reads} plate reads`,
       });
       return id;

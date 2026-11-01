@@ -299,53 +299,16 @@ describe("a run that was already going", () => {
     // Found, not started: nothing about this run says the user caused it just now, so the
     // selection is left alone.
     expect(r.activated).toEqual([]);
-    expect(r.follower.state.available).toBeNull();
     await r.close();
   });
 
-  it("offers a finished run in the folder instead of taking it", async () => {
+  it("leaves a finished run in the folder alone", async () => {
     const r = rig({ initialRunFolder: previousRun() });
     await r.session.connect();
-    await waitFor("the offer", () => r.follower.state.available !== null);
-    expect(r.follower.state.available).toMatchObject({ plateReads: 1, inProgress: false });
-    expect(r.follower.state.note).toMatch(/Watching for changes/);
+    await waitFor("the baseline listing", () => /Watching for changes/.test(r.follower.state.note ?? ""));
     // A surprise 400 KB transfer and an unrequested file is not what connecting asks for.
     expect(r.passes).toEqual([]);
     expect(r.files.size).toBe(0);
-    await r.close();
-  });
-
-  /**
-   * `TODO.md`'s missing-traffic-log bug, as an assertion.
-   *
-   * The Download button used to reach `check(true)` — forced, but not a *final* assembly, and
-   * `finalAssembly` was the only thing that attached the log. So a run collected after the fact
-   * could not carry one however the switch was set. There is no way to spell that combination
-   * now: `download` is one of four named reasons, and it is a completing pass like `final`.
-   */
-  it("carries the traffic log into a run collected after the fact", async () => {
-    const r = rig({ initialRunFolder: previousRun() });
-    r.session.setSaveLog(true);
-    await r.session.connect();
-    await waitFor("the offer", () => r.follower.state.available !== null);
-
-    await r.follower.downloadAvailable();
-    const run = onlyRun(r.files);
-    expect(run[USB_TRAFFIC_LOG_NAME]).toBeInstanceOf(Uint8Array);
-    expect(Object.keys(run)).toContain("ended");
-    // Asked for, so it is what the user wants to be looking at when it lands.
-    expect(r.activated).toHaveLength(1);
-    // And the offer is retired by the pass that answered it.
-    expect(r.follower.state.available).toBeNull();
-    await r.close();
-  });
-
-  it("attaches no log to that download when the switch is off", async () => {
-    const r = rig({ initialRunFolder: previousRun() });
-    await r.session.connect();
-    await waitFor("the offer", () => r.follower.state.available !== null);
-    await r.follower.downloadAvailable();
-    expect(Object.keys(onlyRun(r.files))).not.toContain(USB_TRAFFIC_LOG_NAME);
     await r.close();
   });
 });
@@ -393,7 +356,6 @@ describe("what the follower believes is readable", () => {
     r.follower.observe(null, "disconnected");
     expect(r.follower.memory.lastNames).toBeNull();
     expect(r.follower.memory.identified).toBe(false);
-    expect(r.follower.state.available).toBeNull();
     // A run that finishes while the cable is out must still be acknowledged when it comes back,
     // so what this session saw cycling is a page fact, not a connection fact.
     expect(r.follower.memory.watchedRuns.has("SOMERUN")).toBe(true);
@@ -485,7 +447,7 @@ describe("which open file is the run on the block", () => {
   it("is nothing when the instrument is idle, holding a finished run", async () => {
     const r = rig({ initialRunFolder: previousRun() });
     await r.session.connect();
-    await waitFor("the offer", () => r.follower.state.available !== null);
+    await waitFor("the baseline listing", () => /Watching for changes/.test(r.follower.state.note ?? ""));
     expect(r.follower.state.runningFile).toBeNull();
     await r.close();
   });
