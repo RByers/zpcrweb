@@ -27,7 +27,7 @@ run, and one short enough to be quick is a flake).
 | `startDevServer()` | boots `npm run dev` on a random free port |
 | `startChrome(userDataDir, {width, height})` | launches headless Chrome on a random port with a clean profile |
 | `openPage(chromeBase, url)` | opens a tab and returns a connected `Cdp` client |
-| `setFileInput` / `loadFile` | load a file through the app's own `<input type="file">` |
+| `setFileInput` / `loadFile` | load a file through the app's own `<input type="file">`; `loadFile` returns once *that upload* is stored (its catalog row), not when any tabs appear — a same-named copy already in the profile draws tabs first, and an edit made then is wiped by the replacement |
 | `activeTab` / `drainProblems` | read the selected view; collect console and page errors |
 | `buildCore()` | refresh `@zpcrweb/core`'s `dist/` so a Node-side import isn't testing the page's current source against a months-old build |
 | `cfxPassword()` | read the CFX password from the gitignored `secrets.json` |

@@ -8,7 +8,7 @@
 import { spawn } from "node:child_process";
 import { readFileSync, existsSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { dirname, resolve, join } from "node:path";
+import { basename, dirname, resolve, join } from "node:path";
 
 export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -466,13 +466,53 @@ export async function setFileInput(cdp, selector, absPath, { timeout = 60000 } =
   await cdp.send("DOM.setFileInputFiles", { nodeId, files: [absPath] });
 }
 
+/**
+ * Load `absPath` through the app's file input, and return once **that upload** has been installed.
+ *
+ * The view tabs alone don't say so. In a profile that already holds a file of the same name (the
+ * shared `uitest` profile, after any earlier check loaded the same sample), the stored copy
+ * hydrates and draws its tabs before the upload is through `install`. And replacing a name is not
+ * instant: it drops the old copy's analysis state, then writes the new bytes whole, deleting every
+ * stored entry they don't have — `zpcrweb.json` among them. A check that edits a setting in that
+ * window edits the outgoing copy. The edit is written at once, then deleted by the replacement,
+ * while the UI goes on showing it, because an edit counts as seeding. That was `cqMethodChecks`'
+ * intermittent "timed out waiting for the method to be stored".
+ *
+ * The observable is the catalog row: `putFile` writes it *after* the content, stamped with the
+ * upload's own `addedAt`, so a row newer than the moment the file was handed over means the bytes
+ * are stored and any edit from here on is queued behind them.
+ */
 export async function loadFile(cdp, absPath, { timeout = 60000 } = {}) {
+  const name = basename(absPath);
+  // The page's clock, not Node's: `addedAt` is stamped in the page.
+  const handedOver = await cdp.eval(`Date.now()`);
   await setFileInput(cdp, 'input[type="file"]', absPath, { timeout });
+  await waitFor(async () => ((await catalogAddedAt(cdp, name)) ?? -1) >= handedOver, {
+    timeout,
+    what: `${name} to be stored (its catalog row)`,
+  });
   // The run is parsed/decrypted async; the view tabs only exist once it lands.
   await waitFor(() => cdp.eval(`!!document.querySelector('[role="tab"]')`), {
     timeout,
     what: "file to load (view tabs)",
   });
+}
+
+/** `addedAt` of `name`'s catalog row (`state/db.ts`'s `StoredFile`), or `null` if it has none.
+ * Never creates the database: an open that would have to upgrade is aborted, since an empty
+ * database made here would stop the app's own upgrade from ever creating its stores. */
+function catalogAddedAt(cdp, name) {
+  return cdp.eval(
+    `new Promise((res) => { const q = indexedDB.open("zpcrweb");
+       q.onupgradeneeded = () => q.transaction.abort();
+       q.onerror = () => res(null);
+       q.onsuccess = () => { const db = q.result;
+         if (!db.objectStoreNames.contains("catalog")) { db.close(); return res(null); }
+         const g = db.transaction("catalog", "readonly").objectStore("catalog").get(${JSON.stringify(name)});
+         g.onsuccess = () => { db.close(); res(g.result?.addedAt ?? null); };
+         g.onerror = () => { db.close(); res(null); }; }; })`,
+    { awaitPromise: true },
+  );
 }
 
 /**
