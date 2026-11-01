@@ -236,6 +236,32 @@ describe("reconnect is the session's job", () => {
 });
 
 describe("the traffic window", () => {
+  it("keeps the shown lines through a long stretch of nothing but polls", async () => {
+    // A heat-block run puts nothing on the wire for hours but the poll. Polls and the rest used to
+    // share one buffer evicted oldest-first, so after ~1000 polls every shown line was gone and the
+    // console said "No traffic yet." on a live connection. 1100 polls is past that point.
+    const emulator = createCfxEmulator({ clock: acceleratedClock() });
+    const session = sessionOn(emulator, { pollMs: 1 });
+    await session.connect();
+    await waitFor("the connect burst to settle", () => session.state.busy === null);
+    const shown = session.state.traffic.length;
+    expect(shown).toBeGreaterThan(0);
+    await waitFor(
+      "1100 polls",
+      () => emulator.sent.filter((c) => c === "STATUS?").length > 1100,
+      30_000,
+    );
+    expect(session.state.traffic.length).toBe(shown);
+
+    // Un-hidden, the two buffers come back as one window, in wire order and at the display cap.
+    session.setHidePolls(false);
+    const all = session.state.traffic;
+    expect(all.length).toBe(400);
+    expect(all.some((l) => l.kind === "message" && l.text === "STATUS?")).toBe(true);
+    expect(all.every((l, i) => i === 0 || l.id > all[i - 1]!.id)).toBe(true);
+    await session.dispose();
+  }, 40_000);
+
   it("records a hidden poll without publishing it, and un-hiding brings it back", async () => {
     const emulator = createCfxEmulator({ clock: acceleratedClock() });
     const session = sessionOn(emulator, { pollMs: 1 });

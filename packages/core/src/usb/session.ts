@@ -39,19 +39,39 @@ import type { CfxDeviceInfo, CfxRtStatus, CfxStatus } from "./status.js";
 import type { RunPlan } from "./runPlan.js";
 import type { UsbDeviceLike } from "./transport.js";
 
-/** How many messages the debug console keeps in view. A 1.5 s poll writes six lines a minute. */
+/** How many messages the debug console keeps in view — and so also how many non-poll lines the
+ * session keeps at all, since no more of them could ever be shown. */
 const TRAFFIC_LIMIT = 400;
-/** How many lines the session buffers in all — including the poll chatter the display is hiding,
- * so that un-hiding polls recovers a window's worth of them rather than starting empty. At six
- * lines per 1.5 s poll this is around fifteen minutes of an idle instrument. Capped, unlike the
- * recording, because it is kept whether or not anyone asked for a log. */
-const BUFFER_LIMIT = 4000;
+/** How many *poll* lines the session keeps — the chatter the display is hiding, buffered so that
+ * un-hiding polls recovers a window's worth of them rather than starting empty. A poll is four
+ * lines (`STATUS?` and `RTSTATUS?`, each with its reply), so at 1.5 s this is around 25 minutes
+ * of an idle instrument. Capped, unlike the recording, because it is kept whether or not anyone
+ * asked for a log.
+ *
+ * Capped **separately** from the rest, and that is a fix: the two used to share one 4000-line
+ * buffer evicted oldest-first, so during a long run with nothing but polls on the wire, the polls
+ * pushed every visible line out and the console fell back to "No traffic yet." while the
+ * connection was plainly alive. */
+const POLL_BUFFER_LIMIT = 4000;
 /** Status poll period. CFX Manager polls about once a second; this is deliberately slower, since
- * nothing here needs sub-second latency and every poll is three lines of console noise. */
+ * nothing here needs sub-second latency and every poll is four lines of console noise. */
 const POLL_MS = 1500;
 /** The three status queries the poll repeats forever. Suppressing them is what makes the debug
  * console usable for watching anything else — see {@link CfxSession.setHidePolls}. */
 const POLL_COMMANDS = /^(STATUS\?|RTSTATUS\?|ERRORLIST A)/;
+
+/** The last `limit` lines of two id-ordered buffers, merged back into one id-ordered list — wire
+ * order, since ids are handed out on arrival. Walks back from the newest, so it touches only what
+ * it returns. */
+function mergeById(a: ConsoleLine[], b: ConsoleLine[], limit: number): ConsoleLine[] {
+  const out: ConsoleLine[] = [];
+  let i = a.length - 1;
+  let j = b.length - 1;
+  while (out.length < limit && (i >= 0 || j >= 0)) {
+    out.push(j < 0 || (i >= 0 && a[i]!.id > b[j]!.id) ? a[i--]! : b[j--]!);
+  }
+  return out.reverse();
+}
 
 /**
  * Backoff between reconnect attempts after the connection dropped on its own, in ms; the last
@@ -204,22 +224,24 @@ export class CfxSession {
   #lastOutWasPoll = false;
   #trafficId = 0;
   /**
-   * Every console line, polls included, capped at {@link BUFFER_LIMIT}; {@link #displayed} is the
-   * filtered, display-capped view of it, rebuilt lazily.
+   * The console lines, in two buffers: {@link #polls} capped at {@link POLL_BUFFER_LIMIT}, and
+   * {@link #others} — everything else, transfer errors included — capped at {@link TRAFFIC_LIMIT}.
+   * {@link #displayed} is the filtered, display-capped view of them, rebuilt lazily: the others
+   * alone while polls are hidden, otherwise the two merged back into wire order by `id`.
    *
-   * One buffer rather than two. Hiding polls is done **here, on arrival**, and that placement is
-   * the whole point of the flag: filtering at render time still pushed every poll line into the
-   * published state, so a 1.5 s poll re-rendered the console and re-ran its follow-scroll six
-   * times a minute for lines that were then thrown away. A hidden poll now notifies nobody, while
-   * the recorder still takes it, so the downloaded log and the copy in a run's `.zpcr` are
-   * complete either way — and because the lines are still *here*, un-hiding recovers them without
-   * a second list to keep in step.
+   * Hiding polls is done **here, on arrival**, and that placement is the whole point of the flag:
+   * filtering at render time still pushed every poll line into the published state, so a 1.5 s
+   * poll re-rendered the console and re-ran its follow-scroll for lines that were then thrown
+   * away. A hidden poll now notifies nobody, while the recorder still takes it, so the downloaded
+   * log and the copy in a run's `.zpcr` are complete either way — and because the lines are still
+   * *here*, un-hiding recovers them.
+   *
+   * Two buffers rather than one so that each class evicts only its own: see
+   * {@link POLL_BUFFER_LIMIT} for what a shared one did to a long run.
    */
-  #lines: ConsoleLine[] = [];
+  #polls: ConsoleLine[] = [];
+  #others: ConsoleLine[] = [];
   #displayed: ConsoleLine[] | null = null;
-  /** How many of {@link #lines} pass the current filter, so an eviction knows whether it changed
-   * what is on screen. */
-  #visible = 0;
 
   #snapshot: CfxSessionState | null = null;
   /** The stored half of {@link CfxSessionState}; the rest of it is derived in {@link state}. */
@@ -295,26 +317,20 @@ export class CfxSession {
 
   #display(): ConsoleLine[] {
     if (!this.#displayed) {
-      const shown = this.#lines.filter((l) => this.#shown(l));
-      this.#displayed = shown.length > TRAFFIC_LIMIT ? shown.slice(shown.length - TRAFFIC_LIMIT) : shown;
+      this.#displayed = this.#state.hidePolls
+        ? this.#others.slice()
+        : mergeById(this.#polls, this.#others, TRAFFIC_LIMIT);
     }
     return this.#displayed;
   }
 
   #push(line: ConsoleLine): void {
-    this.#lines.push(line);
+    const buffer = line.poll ? this.#polls : this.#others;
+    buffer.push(line);
+    if (buffer.length > (line.poll ? POLL_BUFFER_LIMIT : TRAFFIC_LIMIT)) buffer.shift();
     // Nothing below changes what is on screen unless this says so — a hidden poll arrives, is
-    // recorded, and notifies nobody.
+    // recorded, and notifies nobody (and the only line it can evict is another hidden poll).
     let dirty = this.#shown(line);
-    if (dirty) this.#visible++;
-    if (this.#lines.length > BUFFER_LIMIT) {
-      const dropped = this.#lines.shift()!;
-      if (this.#shown(dropped)) {
-        this.#visible--;
-        // Only an eviction from inside the display window actually changes the screen.
-        if (this.#visible < TRAFFIC_LIMIT) dirty = true;
-      }
-    }
     if (!this.#state.hasTraffic) {
       this.#state.hasTraffic = true;
       dirty = true;
@@ -385,8 +401,8 @@ export class CfxSession {
    * clearing the screen to watch the next exchange is not a request to throw away the transcript
    * being kept for the run's `.zpcr`. */
   clearTraffic(): void {
-    this.#lines = [];
-    this.#visible = 0;
+    this.#polls = [];
+    this.#others = [];
     this.#displayed = null;
     this.#changed();
   }
@@ -401,7 +417,6 @@ export class CfxSession {
   setHidePolls(hide: boolean): void {
     if (this.#state.hidePolls === hide) return;
     this.#state.hidePolls = hide;
-    this.#visible = this.#lines.reduce((n, l) => n + (this.#shown(l) ? 1 : 0), 0);
     this.#displayed = null;
     this.#changed();
   }
