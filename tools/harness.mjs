@@ -64,7 +64,7 @@ function killGroup(proc) {
   }
 }
 
-/** A random port in 20000–39999, the range for servers agents start. Never a user port (5100–5199; README, "Dev server ports"). */
+/** A random port in 20000–39999, the range for servers agents start. Never a user port (5170–5189; README, "Dev server ports"). */
 const randomPort = () => 20000 + Math.floor(Math.random() * 20000);
 
 /**

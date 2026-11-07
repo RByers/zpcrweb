@@ -357,7 +357,7 @@ or fail rather than showing anything, and nobody is watching a screen for it any
 configured to launch headful, pass it a headless option rather than working around the hang.
 
 Other flags that matter when driving Chrome by hand: use a random port in 20000–39999 (never
-5100–5199, the user's dev server ports), set `CHROME_PATH` if Chrome isn't at the macOS app
+5170–5189, the user's dev server ports), set `CHROME_PATH` if Chrome isn't at the macOS app
 path or Linux's `google-chrome` (`harness.mjs` finds either), and pass `--disable-component-update
 --disable-background-networking`. Without those two, Chrome's auto-updater spawns a child that
 holds stdout open and the run looks like a hang long after the page is done.

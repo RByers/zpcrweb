@@ -43,7 +43,7 @@ Two things in here are load-bearing and easy to undo by accident:
 - **Chrome gets `--disable-component-update --disable-background-networking`.** Without them the
   auto-updater spawns a child that holds stdout open, and a finished run looks like a hang.
 
-Ports are always random, in 20000–39999, and never one of the user's dev server ports (5100–5199; see
+Ports are always random, in 20000–39999, and never one of the user's dev server ports (5170–5189; see
 the root README, "Dev server ports").
 
 ## Chrome flags
