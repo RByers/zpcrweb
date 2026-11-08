@@ -1,3 +1,4 @@
+import { getPriority, setPriority } from "node:os";
 import { defaultExclude, defineConfig } from "vitest/config";
 
 /**
@@ -9,7 +10,18 @@ import { defaultExclude, defineConfig } from "vitest/config";
  * per branch in flight, each with its own copy of every test file. Left alone it collects them
  * all — 152 files and 2104 tests instead of 39 and 540 — and runs whatever stale code those
  * branches happen to be sitting on, which is both slow and a lie about the working tree.
+ *
+ * Like packages/core, the run drops its own priority by 5 nice levels relative to whatever
+ * launched it, so it yields to interactive sessions on the shared box (see the comment there).
+ * Done at config load so the forks vitest spawns afterwards inherit it.
  */
+const NICE_STEP = 5;
+try {
+  setPriority(Math.min(19, getPriority() + NICE_STEP));
+} catch {
+  /* not permitted on this platform — run at the caller's priority */
+}
+
 export default defineConfig({
   test: {
     exclude: [...defaultExclude, "**/.claude/**"],
