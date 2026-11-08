@@ -1,5 +1,5 @@
-import { getPriority, setPriority } from "node:os";
 import { defineConfig } from "vitest/config";
+import { lowerTestPriority } from "./test-priority";
 
 /**
  * Be a good neighbour on a shared box (TEST-PROFILE.md, "Sharing the machine").
@@ -13,14 +13,10 @@ import { defineConfig } from "vitest/config";
  * The run also drops its own priority by 5 nice levels, relative to whatever launched it, so
  * it yields to the session that started it under contention without being starved (nice +5 is
  * still about a third of that session's CPU share, and costs nothing on an idle machine). It
- * happens here, at config load, so the forks vitest spawns afterwards inherit it.
+ * happens here, at config load, so the forks vitest spawns afterwards inherit it (every thread
+ * of this process too: test-priority.ts).
  */
-const NICE_STEP = 5;
-try {
-  setPriority(Math.min(19, getPriority() + NICE_STEP));
-} catch {
-  /* not permitted on this platform — run at the caller's priority */
-}
+lowerTestPriority();
 
 export default defineConfig({
   test: {

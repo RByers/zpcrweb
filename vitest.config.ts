@@ -1,5 +1,5 @@
-import { getPriority, setPriority } from "node:os";
 import { defaultExclude, defineConfig } from "vitest/config";
+import { lowerTestPriority } from "./packages/core/test-priority";
 
 /**
  * Root-level config, for `npx vitest run` typed at the repository root.
@@ -15,12 +15,7 @@ import { defaultExclude, defineConfig } from "vitest/config";
  * launched it, so it yields to interactive sessions on the shared box (see the comment there).
  * Done at config load so the forks vitest spawns afterwards inherit it.
  */
-const NICE_STEP = 5;
-try {
-  setPriority(Math.min(19, getPriority() + NICE_STEP));
-} catch {
-  /* not permitted on this platform — run at the caller's priority */
-}
+lowerTestPriority();
 
 export default defineConfig({
   test: {
