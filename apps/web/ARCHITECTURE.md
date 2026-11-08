@@ -337,13 +337,17 @@ AGENTS.md "UI testing" for when to reach for each.
   This cut the production bundle from 327 KB to 198 KB (111 KB to 72 KB gzipped) with no source
   changes; revisit if a future dependency needs a real React internal the compat shim doesn't
   cover.
+- **The user's port runs the built app, not the dev server.** `serve.mjs` (`npm run serve`) drives
+  Vite's API in one process: a watching build, then `vite preview` over `dist/` once the first
+  build finishes. Ports and the narrowed `server.fs.allow` are in `vite.config.ts`; the reasons are
+  in the root README, "Dev server ports".
 - **`@zpcrweb/core` resolves to its TypeScript source, not its build output.** Rationale and the
   conditions for revisiting it are in the root [`ARCHITECTURE.md`](../../ARCHITECTURE.md#why-the-web-app-imports-cores-source);
   the mechanics are here. `vite.config.ts`
   aliases the package specifier to `packages/core/src/index.ts`, and `tsconfig.json` carries a
   matching `paths` entry — both must change together, or the bundler and the typechecker end up
   reading different versions of the library. This means `npm run dev` alone hot-reloads edits to
-  the library; without it, `packages/core`'s `exports` point at `dist/`, so core changes would
+  the library, and `npm run serve`'s `vite build --watch` rebuilds on them; without it, `packages/core`'s `exports` point at `dist/`, so core changes would
   need a concurrent `tsup --watch` to become visible. Consequences: the app never exercises
   `packages/core/dist` in either dev or production, so packaging-level breakage (the `exports`
   map, dual ESM/CJS output, generated `.d.ts`) is caught only by `npm run build` at the repo

@@ -265,7 +265,7 @@ Only formats the app can actually open are offered, by the same name filter a fo
 listed through — the `.xml` decodings and `.zip` exports beside them are not.
 
 ```sh
-npm run dev -w @zpcrweb/web      # start the dev server (http://localhost:5173; see Dev server ports)
+npm run serve                    # build, rebuild on edits, preview at http://localhost:5173 (see Dev server ports)
 npm run build -w @zpcrweb/web    # production build
 ```
 
@@ -372,22 +372,38 @@ npm test                        # @zpcrweb/core Vitest suite
 npm run build                   # build the library (ESM + CJS + .d.ts)
 npm run typecheck               # typecheck the library (core only)
 npm run typecheck -w @zpcrweb/web   # typecheck the web app
-npm run dev -w @zpcrweb/web     # web dev server → http://localhost:5173
-                                # hot-reloads packages/core edits too (aliased to src, no tsup watch)
+npm run serve                   # built app → http://localhost:5173, rebuilt on every edit
+                                # (packages/core too: aliased to src, no tsup watch); reload to see it
+npm run dev                     # Vite dev server on a random port, for agents' own checks
 npm run build -w @zpcrweb/web   # web production build (typechecks first)
 npm run test:ui                 # browser assertions (needs Chrome, ~100s; not part of npm test)
 ```
 
 ### Dev server ports
 
-`npm run dev` serves on **5173** and `vite preview` on **5174**, bound to localhost only. These are
-the user's ports on argus, forwarded to their laptop over SSH (the registry for all projects is
-`argus-config/ports.md`), so `http://localhost:5173` on the laptop reaches it. Any server Claude
-Code starts, where `CLAUDECODE=1` is set, gets a random port in 20000–39999 instead, so an agent
-can't take the user's port. `DEV_PORT=user npm run dev -w @zpcrweb/web` forces the user's port.
+**5173** is the user's port on argus, forwarded to their laptop over SSH (the registry for all
+projects, and the rules behind this, are in `argus-config/ports.md`), so `http://localhost:5173`
+on the laptop reaches it. Only **`npm run serve`** uses it: `apps/web/serve.mjs` builds the app,
+then keeps rebuilding it on every edit (`vite build --watch`, which follows `packages/core`'s source
+too) while `vite preview` serves `dist/`. There is no hot reload; reload the page after an edit. Both
+stop together on Ctrl-C or a kill. Preview serves only the built files, so it can't hand out
+anything else in the repo the way a dev server can.
 
-Local-only secrets (the CFX file decryption password) live in `secrets.json`, which is gitignored
-and never committed — `{ "cfxPassword": "…" }`. Tests load it via `packages/core/test/secrets.ts`;
+- `npm run serve` from the user's own shell takes 5173 with `strictPort`, so it fails loudly if
+  the port is taken rather than moving to one that isn't forwarded. Anything Claude Code starts
+  (`CLAUDECODE=1`) gets a random port in 20000–39999 instead, unless `DEV_PORT=user` hands it to
+  the user. An explicit `--port` wins (`npm run serve -w @zpcrweb/web -- --port 31234`).
+- `npm run dev` (the Vite dev server, hot reload) always takes a random port in 20000–39999,
+  whoever runs it: it's for agents' own checks and the UI harness, not the user's browser.
+- Both bind localhost only. 5174, the old preview port, is no longer used.
+- The dev server's `server.fs.allow` is narrowed to `apps/web`, `packages/core/src` and the hoisted
+  `node_modules`, with an `fs.deny` backstop for `secrets*`. Vite's default is the npm workspace
+  root (the whole repo), and an agent's dev server is still reachable by every account on argus.
+
+Local-only secrets (the CFX file decryption password) live outside the repo in
+`~/.secrets/zpcrweb/secrets.json` (directory mode 700, file 600), so no server rooted in the repo
+can serve them — `{ "cfxPassword": "…" }`. Every checkout and worktree reads that one file. Tests
+load it via `packages/core/test/secrets.ts`;
 only tests that explicitly exercise the decryption pipeline need it (`describe.skipIf(!PW)`
 blocks) — everything else runs against the plaintext samples committed in `samples/`, where each
 encrypted sample's decrypted payload sits beside it as `<name>.xml`, so the structural tests never
@@ -397,7 +413,7 @@ touch the crypto.
 
 Two scripts drive a headless Chrome against the app, for two different jobs. They share
 `tools/harness.mjs` (the CDP client and dev-server/Chrome plumbing), boot their own dev server and
-browser on random ports (so they never collide with the user's dev server on 5173), and load a sample
+browser on random ports (so they never collide with the user's server on 5173), and load a sample
 through the app's own file input.
 
 **`tools/uishot.mjs` — look at it.** One command, ~5s:

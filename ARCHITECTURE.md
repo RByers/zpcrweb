@@ -107,8 +107,8 @@ entry in `apps/web/tsconfig.json`. **Both must move together**; the alias alone 
 the editor reading a stale `dist/index.d.ts` while the browser runs current source, which
 surfaces as type errors for code that demonstrably works.
 
-The reason is developer loop speed: with the `dist/` indirection, `npm run dev` does not react
-to library edits at all, so live work on a decoder needs a second terminal running
+The reason is developer loop speed: with the `dist/` indirection, neither `npm run dev` nor
+`npm run serve`'s build watcher reacts to library edits at all, so live work on a decoder needs a second terminal running
 `tsup --watch` and pays its `.d.ts` rebuild latency on every save. The alias removes both.
 
 The cost is that nothing in the app exercises the packaged artifact any more — the `exports`

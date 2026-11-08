@@ -9,6 +9,7 @@ import { spawn } from "node:child_process";
 import { readFileSync, existsSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { basename, dirname, resolve, join } from "node:path";
+import { homedir } from "node:os";
 
 export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -236,9 +237,12 @@ export async function waitStable(
   }
 }
 
-/** The local CFX decryption password, or "" when `secrets.json` is absent. */
+/** Local secrets, kept outside the repo (README, "Dev server ports"). */
+export const SECRETS_PATH = join(homedir(), ".secrets", "zpcrweb", "secrets.json");
+
+/** The local CFX decryption password, or "" when `~/.secrets/zpcrweb/secrets.json` is absent. */
 export function cfxPassword() {
-  const p = join(REPO, "secrets.json");
+  const p = SECRETS_PATH;
   if (!existsSync(p)) return "";
   try {
     return JSON.parse(readFileSync(p, "utf8")).cfxPassword ?? "";

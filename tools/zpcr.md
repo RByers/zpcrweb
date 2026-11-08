@@ -89,7 +89,7 @@ refuses to do. The archive is built by core's own `buildExperimentArchive`, then
 ## Passwords
 
 `results`, `curves` and `melt` take `--password` for CFX-encrypted data. Without it they fall back to
-`cfxPassword` in the gitignored `secrets.json` at the repo root. A `.pcrd` needs the password
+`cfxPassword` in `~/.secrets/zpcrweb/secrets.json`. A `.pcrd` needs the password
 before parsing at all (its whole document sits inside an encrypted zip entry); a `.zpcr` only needs
 it for plate data.
 

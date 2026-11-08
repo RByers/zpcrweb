@@ -10,6 +10,7 @@
   "scripts": {
     "build": "npm run build -w @zpcrweb/core",
     "dev": "npm run dev -w @zpcrweb/web",
+    "serve": "exec node apps/web/serve.mjs",
     "test": "npm run test -w @zpcrweb/core",
     "test:ui": "node tools/uitest.mjs",
     "typecheck": "npm run typecheck -w @zpcrweb/core"
@@ -17,5 +18,8 @@
   "license": "GPL-3.0-or-later",
   "optionalDependencies": {
     "usb": "^3.0.1"
+  },
+  "devDependencies": {
+    "vite-node": "^6.0.0"
   }
 }

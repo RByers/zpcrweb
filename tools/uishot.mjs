@@ -154,7 +154,7 @@ async function main() {
   if (opts.file && !existsSync(resolve(REPO, opts.file))) {
     throw new Error(`sample not found: ${opts.file}`);
   }
-  if (!pw) notes.push("no secrets.json cfxPassword — encrypted content will stay locked");
+  if (!pw) notes.push("no cfxPassword in ~/.secrets/zpcrweb/secrets.json — encrypted content will stay locked");
 
   const t0 = Date.now();
   step("starting dev server");

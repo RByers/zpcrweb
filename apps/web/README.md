@@ -18,7 +18,8 @@ It is still far from a full replacement for CFX Maestro. Open work is tracked in
 - How it is built: [`ARCHITECTURE.md`](./ARCHITECTURE.md).
 
 ```sh
-npm run dev -w @zpcrweb/web        # dev server → http://localhost:5173
+npm run serve                      # from the repo root: built app → http://localhost:5173, rebuilt on edits
+npm run dev -w @zpcrweb/web        # dev server on a random port (agents' checks; README, "Dev server ports")
 npm run build -w @zpcrweb/web      # production build (typechecks first)
 npm run typecheck -w @zpcrweb/web  # typecheck only
 npm run test:ui                    # browser checks (from the repo root; needs Chrome, ~100s)

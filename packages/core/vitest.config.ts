@@ -1,5 +1,5 @@
 import { defineConfig } from "vitest/config";
-import { lowerTestPriority } from "./test-priority";
+import { lowerTestPriority } from "./test-priority.ts";
 
 /**
  * Be a good neighbour on a shared box (TEST-PROFILE.md, "Sharing the machine").
@@ -22,6 +22,5 @@ export default defineConfig({
   test: {
     include: ["test/**/*.test.ts"],
     maxWorkers: 4,
-    minWorkers: 1,
   },
 });

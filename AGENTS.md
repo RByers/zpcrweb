@@ -34,8 +34,8 @@ The operator does manual testing and pushes upstream to deploy live when good, n
   themselves to.
 - After a worktree is created, double check that it's up to date with local `main` and rebase if
   necessary to prevent working on stale code.
-- Copy the local `secrets.json` into the worktree after creation. It's .gitignored to keep
-  secrets out of the repo, but necessary for passing some tests.
+- Secrets need no copying into a worktree: they live outside the repo, in
+  `~/.secrets/zpcrweb/secrets.json`, and every checkout reads them from there (see Secrets).
 - When work is complete, rebase the branch onto `main` and verify that tests pass.
 - Typecheck too, before committing — `npm run typecheck` covers only core, so a change under
   `apps/web` needs `npm run typecheck -w @zpcrweb/web` as well. `npm test` passes happily on
@@ -181,11 +181,12 @@ explains it, deriving what the file implies but never states — is always fine;
 
 ## Secrets
 
-Local-only secrets (the CFX file decryption password) live in `secrets.json`, which is gitignored
-and never committed. Never commit it, print it into a transcript, or put it anywhere but a
+Local-only secrets (the CFX file decryption password) live in `~/.secrets/zpcrweb/secrets.json`
+(directory mode 700, file 600), outside the repo so no web server rooted in it can serve them. Never
+copy it into the repo or a worktree, commit it, print it into a transcript, or put it anywhere but a
 `#cfxPassword=` URL fragment (URL-escape it — it can contain characters like `#`). Only tests that
 exercise the decryption pipeline need it (`describe.skipIf(!PW)` blocks); everything else runs
-against the plaintext samples in `samples/`, so a missing `secrets.json` is never a reason to stop.
+against the plaintext samples in `samples/`, so a missing secrets file is never a reason to stop.
 
 ## UI testing
 
@@ -197,11 +198,14 @@ usually does. When in doubt, one `uishot` run is cheap enough that it's not wort
 README.md describes what `tools/uishot.mjs` and `tools/uitest.mjs` are and what they cover; the
 rules for *using* them are here.
 
-**Dev server ports** (README, "Dev server ports"): a plain `npm run dev` run by an agent lands on a
-random port, so read the URL Vite prints. Only when asking the user to open the app in their
-browser, run `DEV_PORT=user npm run dev -w @zpcrweb/web` and give them `http://localhost:5173`.
-Stop any server you start once you're done with it, and never pass `--port 0` (Vite treats it as
-unset and takes 5173).
+**Dev server ports** (README, "Dev server ports"): `npm run dev` always lands on a random port, so
+read the URL Vite prints; it is for your own checks, never for the user's browser. To show the user
+a worktree's work, run `DEV_PORT=user npm run serve` there (the built app under `vite preview`,
+rebuilt on every edit) and give them `http://localhost:5173`. If 5173 is taken (usually their own
+`npm run serve`), it fails: tell the user rather than stopping a server you didn't start. Stop any
+server you start once you're done with it, and never pass `--port 0` (Vite treats it as unset and
+takes 5173). Don't widen `server.fs.allow` in `apps/web/vite.config.ts`; add the one directory a new
+import needs.
 
 ### `tools/uishot.mjs` — look at it
 

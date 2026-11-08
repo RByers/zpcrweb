@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { basename, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { CHROME } from "./harness.mjs";
+import { CHROME, SECRETS_PATH } from "./harness.mjs";
 import {
   applyRefiner,
 
@@ -31,7 +31,7 @@ const REPO = resolve(new URL("..", import.meta.url).pathname);
 const LAB = process.env.MOLBIOLAB ?? join(process.env.HOME ?? "", "lab/MolBioLab");
 
 function cfxPassword() {
-  const p = join(REPO, "secrets.json");
+  const p = SECRETS_PATH;
   return existsSync(p) ? JSON.parse(readFileSync(p, "utf-8")).cfxPassword : undefined;
 }
 

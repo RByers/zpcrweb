@@ -1,12 +1,15 @@
 import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { dirname, resolve } from "node:path";
-
-const here = dirname(fileURLToPath(import.meta.url));
-const SECRETS_PATH = resolve(here, "../../../secrets.json");
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 /**
- * The shared CFX ZipCrypto password, from the local, gitignored `secrets.json` (see
+ * Where local secrets live: outside the repo, so no web server rooted in it can serve them
+ * (README, "Dev server ports"). Every reader of `secrets.json` uses this same path.
+ */
+export const SECRETS_PATH = join(homedir(), ".secrets", "zpcrweb", "secrets.json");
+
+/**
+ * The shared CFX ZipCrypto password, from the local `~/.secrets/zpcrweb/secrets.json` (see
  * `pltd.md` §2 for what it's for and how to obtain it). Returns `undefined` when that file
  * isn't present, so the decryption-pipeline tests that need it can skip themselves instead of
  * failing — every other test works against the plaintext samples committed in `samples/` and

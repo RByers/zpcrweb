@@ -5139,6 +5139,12 @@ async function openFilesChecks(chrome, origin) {
   await waitFor(() => cdp.eval(`!!document.querySelector(".app__noselection")`), {
     what: "the no-selection state",
   });
+  // The open files come back from IndexedDB asynchronously, a few tens of ms after the
+  // no-selection notice is drawn, so give the strip that long before judging it. If the chip never
+  // comes, the check below fails on `chips`.
+  await waitFor(() => cdp.eval(`document.querySelectorAll(".filebar .filechip").length > 0`), {
+    what: "the open file's chip",
+  }).catch(() => {});
   const empty = await strip();
   check(
     "with nothing selected every file view is disabled, and only Files and Instrument are left",
@@ -8844,7 +8850,7 @@ async function main() {
   const pw = cfxPassword();
   if (!pw) {
     console.error(
-      "uitest: no cfxPassword in secrets.json — the password checks need it (see AGENTS.md).",
+      "uitest: no cfxPassword in ~/.secrets/zpcrweb/secrets.json — the password checks need it (see AGENTS.md).",
     );
     process.exit(1);
   }

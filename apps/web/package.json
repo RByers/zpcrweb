@@ -6,6 +6,7 @@
   "description": "Web app for visualizing Bio-Rad CFX .zpcr files",
   "scripts": {
     "dev": "vite",
+    "serve": "exec node serve.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
@@ -18,8 +19,8 @@
   "devDependencies": {
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
-    "@vitejs/plugin-react": "^4.3.4",
+    "@vitejs/plugin-react": "^6.2.1",
     "typescript": "^5.7.2",
-    "vite": "^6.0.7"
+    "vite": "^8.3.6"
   }
 }

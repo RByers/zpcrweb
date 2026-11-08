@@ -1,5 +1,5 @@
 import { defaultExclude, defineConfig } from "vitest/config";
-import { lowerTestPriority } from "./packages/core/test-priority";
+import { lowerTestPriority } from "./packages/core/test-priority.ts";
 
 /**
  * Root-level config, for `npx vitest run` typed at the repository root.
@@ -23,6 +23,5 @@ export default defineConfig({
     // Same cap as packages/core (see the measurements there): the default of one fork per core
     // (17 here) pushes the shared box into swap and makes interactive sessions lag.
     maxWorkers: 4,
-    minWorkers: 1,
   },
 });

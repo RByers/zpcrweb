@@ -7,7 +7,7 @@ import react from "@vitejs/plugin-react";
 // loader, before any alias applies, and `@zpcrweb/core`'s exports point at a `dist/` that may
 // not have been built. `fileKind.ts` has no imports of its own, so reaching straight into it
 // costs nothing and keeps one list of openable extensions (see SUPPORTED_EXTENSIONS' comment).
-import { matchesSupportedExtension } from "../../packages/core/src/fileKind";
+import { matchesSupportedExtension } from "../../packages/core/src/fileKind.ts";
 
 // Resolve @zpcrweb/core to its TypeScript source rather than its built `dist/`, so editing
 // the library hot-reloads here without a separate `tsup --watch`. The matching `paths` entry
@@ -118,22 +118,52 @@ function samples(): Plugin {
 }
 
 /**
- * Dev server ports (README, "Dev server ports"). 5173 and 5174 are the user's, forwarded to their
- * laptop over SSH. Anything Claude Code starts (`CLAUDECODE=1`: the UI harness, an agent checking its
- * own work) gets a random unforwarded port instead, unless `DEV_PORT=user` hands the server to the
- * user. An explicit `--port`, as `tools/harness.mjs` passes, still overrides this.
+ * Ports (README, "Dev server ports"; the registry for every project is argus-config/ports.md).
+ * 5173 is the user's, forwarded to their laptop over SSH, and only `vite preview` (`npm run serve`)
+ * uses it: preview serves just the built `dist/`, a far smaller target than the dev server. The dev
+ * server always takes a random unforwarded port in 20000-39999, whoever starts it. Preview started
+ * by Claude Code (`CLAUDECODE=1`) gets a random port too, unless `DEV_PORT=user` hands it to the
+ * user. An explicit `--port`, as `tools/harness.mjs` passes, still overrides this. Never `--port 0`:
+ * Vite reads it as unset and falls back to 5173.
  */
+const randomPort = () => ({ port: 20000 + Math.floor(Math.random() * 20000), strictPort: false });
 const forUser = !process.env.CLAUDECODE || process.env.DEV_PORT === "user";
-const devPort = (userPort: number) =>
-  forUser
-    ? { port: userPort, strictPort: true }
-    : { port: 20000 + Math.floor(Math.random() * 20000), strictPort: false };
+
+const repoPath = (rel: string) => fileURLToPath(new URL(`../../${rel}`, import.meta.url));
 
 export default defineConfig({
   plugins: [react(), samples()],
   // Localhost only: the user reaches it through an SSH port forward, never over the LAN.
-  server: { host: "localhost", ...devPort(5173) },
-  preview: { host: "localhost", ...devPort(5174) },
+  server: {
+    host: "localhost",
+    ...randomPort(),
+    fs: {
+      // Only what the app imports, never the repo root. Vite's default is the npm workspace root,
+      // which here is the whole repo: on 2026-11-08 a dev server served the then repo-root
+      // `secrets.json` through `/@fs/`, and every argus account can reach an agent's dev server.
+      // `samples/` is not listed: the samples plugin reads it itself, by its own allow list.
+      allow: [
+        repoPath("apps/web"),
+        // @zpcrweb/core, aliased to its source below.
+        repoPath("packages/core/src"),
+        // The hoisted dependencies (preact, uplot, fflate, Vite's own client).
+        repoPath("node_modules"),
+      ],
+      // A backstop should anything named like a secret land inside the list above. Vite 8's own
+      // default comes first, repeated so this list can't end up replacing it.
+      deny: [
+        ".env",
+        ".env.*",
+        "*.{crt,pem,key,p12,pfx,cer,der}",
+        ".npmrc",
+        ".yarnrc.yml",
+        "**/.git/**",
+        "secrets*",
+        "**/secrets*/**",
+      ],
+    },
+  },
+  preview: { host: "localhost", ...(forUser ? { port: 5173, strictPort: true } : randomPort()) },
   resolve: {
     alias: {
       // Before the bare entry: an alias matches a prefix, so `@zpcrweb/core` alone would

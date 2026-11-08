@@ -30,7 +30,7 @@ run, and one short enough to be quick is a flake).
 | `setFileInput` / `loadFile` | load a file through the app's own `<input type="file">`; `loadFile` returns once *that upload* is stored (its catalog row), not when any tabs appear — a same-named copy already in the profile draws tabs first, and an edit made then is wiped by the replacement |
 | `activeTab` / `drainProblems` | read the selected view; collect console and page errors |
 | `buildCore()` | refresh `@zpcrweb/core`'s `dist/` so a Node-side import isn't testing the page's current source against a months-old build |
-| `cfxPassword()` | read the CFX password from the gitignored `secrets.json` |
+| `cfxPassword()` | read the CFX password from `~/.secrets/zpcrweb/secrets.json` (`SECRETS_PATH`) |
 | `cdp.on(method, fn)` | react to a CDP event as it arrives, for anything that has to *answer* one |
 | `stubGithubApi(cdp, {repo, files, token})` | answer `api.github.com` in the page from a made-up repository (see below) |
 | `REPO`, `sleep` | repo root; the raw timer, for negative assertions only |

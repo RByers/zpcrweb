@@ -47,7 +47,8 @@
  * because that is where the charts live.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, extname } from "node:path";
+import { basename, extname, join } from "node:path";
+import { homedir } from "node:os";
 import {
   analysisCsv,
   buildAnalysisRows,
@@ -76,10 +77,11 @@ import {
 // it — has no use for either. A static import would make the CSV path fail on a checkout that
 // can render no chart at all.
 
-/** The local, gitignored CFX ZipCrypto password — see `AGENTS.md`'s Secrets section and
- * `packages/core/test/secrets.ts`, which this mirrors. `undefined` when there's no `secrets.json`. */
+/** The local CFX ZipCrypto password, from `~/.secrets/zpcrweb/secrets.json` — see `AGENTS.md`'s
+ * Secrets section and `packages/core/test/secrets.ts`, which this mirrors. `undefined` when that
+ * file is absent. */
 function readCfxPassword() {
-  const path = new URL("../secrets.json", import.meta.url);
+  const path = join(homedir(), ".secrets", "zpcrweb", "secrets.json");
   if (!existsSync(path)) return undefined;
   return JSON.parse(readFileSync(path, "utf-8")).cfxPassword;
 }
@@ -101,7 +103,7 @@ async function runFromFile(path, password) {
     const pcrd = parsePcrd(bytes, password ? { password } : undefined);
     if (pcrd.needsPassword) {
       throw new Error(
-        `${path}: this file is encrypted. Pass --password, or set cfxPassword in secrets.json.`,
+        `${path}: this file is encrypted. Pass --password, or set cfxPassword in ~/.secrets/zpcrweb/secrets.json.`,
       );
     }
     if (!pcrd.zpcr) throw new Error(`${path}: ${pcrd.error ?? "could not be decoded"}`);
@@ -455,7 +457,7 @@ async function main() {
   let plateEntry = zpcr.plates(password)[0];
   if (plateEntry?.pltd.needsPassword) {
     console.error(
-      `${file}: plate data is password-protected. Pass --password, or set cfxPassword in secrets.json.`,
+      `${file}: plate data is password-protected. Pass --password, or set cfxPassword in ~/.secrets/zpcrweb/secrets.json.`,
     );
     process.exit(1);
   }

@@ -75,9 +75,9 @@ the point is the text form this app writes, not a captured artifact.
 ## Requirements
 
 Node, the system Chrome, and the samples in `samples/`. It also needs `cfxPassword` in the
-gitignored `secrets.json` — the password checks can't run without it, so the script says so and
-exits rather than pretending to pass. In a fresh worktree, copy `secrets.json` in by hand; it is
-gitignored, so a new checkout won't have one.
+local `~/.secrets/zpcrweb/secrets.json` (outside the repo; every checkout and worktree reads the
+same file) — the password checks can't run without it, so the script says so and exits rather than
+pretending to pass.
 
 Before anything is spawned it runs `buildCore()`, so a stale `packages/core/dist/` surfaces here
 with a real reason rather than hundreds of checks later as a missing export.
