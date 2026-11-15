@@ -17,9 +17,10 @@ reverse-engineered format-doc index, the UI tooling, and the web app's URL-hash 
 ## Where agent configuration lives
 
 Agent config is vendor-neutral: instructions in `AGENTS.md` files, skills in `.agents/skills/`.
-Vendor-specific paths are thin pointers at those, never copies — `CLAUDE.md` is a stub whose only
-content is an `@AGENTS.md` include, and `.claude/skills` is a symlink to `.agents/skills`. Add a
-new skill under `.agents/skills/<name>/SKILL.md`; nothing under `.claude/` needs to change.
+Vendor-specific paths are thin pointers at those, never copies: `.claude/skills` is a symlink to
+`.agents/skills`. There is no `CLAUDE.md`: Claude Code loads `AGENTS.md` on its own when a project
+has no `CLAUDE.md` (or `CLAUDE.local.md`), and adding one would hide `AGENTS.md` from it. Add a new
+skill under `.agents/skills/<name>/SKILL.md`; nothing under `.claude/` needs to change.
 
 ## Git workflow
 
