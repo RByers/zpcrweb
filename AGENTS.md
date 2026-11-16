@@ -41,10 +41,15 @@ The operator does manual testing and pushes upstream to deploy live when good, n
 - Typecheck too, before committing — `npm run typecheck` covers only core, so a change under
   `apps/web` needs `npm run typecheck -w @zpcrweb/web` as well. `npm test` passes happily on
   code that doesn't compile, which is how a type error reached `main` in the first place.
-- Then land it on main from the worktree: `git -C ~/projects/zpcrweb merge --ff-only <branch>`. Use
-  `git -C`, not `cd`; a worktree session can run git against the main checkout, and the "Shell cwd
-  was reset" note afterwards is harmless. Don't look for `ExitWorktree`: app sessions don't have it,
-  and this step doesn't need it. Leave the worktree and branch in place: the app removes the
+- Then land it on main: `git -C ~/projects/zpcrweb merge --ff-only <branch>`.
+  Use `git -C`, not `cd`; the "Shell cwd was reset" note afterwards is harmless. If you called
+  `EnterWorktree` in this conversation (CLI and argusRemote sessions do), first call `ExitWorktree`
+  with `action: "keep"` and run it from the main checkout: Claude Code refuses git against the main
+  checkout from a worktree it made. Never `"remove"`, and don't edit anything after leaving; more
+  work needs a new `EnterWorktree`. Otherwise (the session started in its worktree, as Claude
+  Desktop's do) run it from the worktree. If it's refused anyway (a session started with
+  `claude -w`), don't look for a way around it: say so and give the operator
+  `! git -C ~/projects/zpcrweb merge --ff-only <branch>`. Leave the worktree and branch in place: the app removes the
   worktree when the session is archived, and a SessionStart hook then deletes the merged branch.
 - After landing, report the size of what was just merged as lines added and removed, split five
   ways — core, core tests, UI, UI tests, docs — so the operator can see at a glance how much
