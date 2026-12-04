@@ -47,9 +47,20 @@ wrong thing.
 ## How the sample gets loaded
 
 Via CDP's `DOM.setFileInputFiles` against the app's own `<input type="file">` — zero tokens, and it
-exercises the real `addFiles` → validate → IndexedDB path a user triggers by dropping a file.
-`AGENTS.md` records the alternatives that were rejected (seeding IndexedDB directly, a `?sample=`
-parameter, synthesized drag-and-drop) so they don't get re-proposed.
+exercises the real `addFiles` → validate → IndexedDB path a user triggers by dropping a file, so a
+regression in loading fails the check, and no production code exists just for testing. Rejected
+alternatives, so they don't get re-proposed:
+
+- *Seeding IndexedDB directly via `Runtime.evaluate`* — pushes megabytes of base64 through a CDP
+  message, and skips the validation/parse path entirely, so it can "pass" on a file the app cannot
+  actually open.
+- *A `?sample=` parameter that fetches from the dev server* — ships test-only code to production,
+  and `samples/` sits outside the Vite root so it isn't served anyway.
+- *Synthesizing drag-and-drop `Input` events* — fiddly and flaky for no gain over the file input.
+
+The default, `samples/20260720_FirstQualification.zpcr` (~400 KB), has real amplification curves,
+targets, samples and calibration data, so every view renders something meaningful; the ~70 KB
+samples load marginally faster but leave views sparse, which makes them poor screenshot subjects.
 
 Each run starts from a clean Chrome profile, so a previous run's sample can't linger in IndexedDB
 and show up as an extra file chip.

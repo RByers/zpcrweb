@@ -9,8 +9,8 @@ needs Puppeteer or any other dependency: just Node and the system Chrome.
 
 ## The waiting vocabulary
 
-A check should be written in these, never in a fixed `sleep` (see `AGENTS.md`, "Don't write a fixed
-`sleep` into a check" — a sleep long enough to be safe on a loaded machine is dead time on every
+A check should be written in these, never in a fixed `sleep` (see [`uitest.md`](./uitest.md),
+"Writing a check" — a sleep long enough to be safe on a loaded machine is dead time on every
 run, and one short enough to be quick is a flake).
 
 | Helper | Use it for |

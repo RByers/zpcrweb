@@ -89,6 +89,37 @@ against the matching `.zpcr`; `wellFactorsCollection` is decoded too (it is the 
 per-well gain factors `calibration.md` §4.1 needs), and the remaining analysis-state subtrees
 (`dataAnalysisParameters`, `PersistedData`, …) are mapped but not yet interpreted.
 
+### How the docs are written
+
+The format docs and `ARCHITECTURE.md` files are read by someone deciding whether to trust or change
+the code, so they are written for clarity first. What to preserve when editing one:
+
+- **Open with the problem, not the mechanism.** State what question the code answers and why the
+  answer isn't obvious from the inputs, before any formula. A reader who stops after §1 should
+  still know what the thing is for.
+- **Main text = what the code does today.** Present tense, plainly, in the order the pipeline
+  runs. One idea per section, with the entry point and the file that implements it named.
+- **Relegate provenance.** How a rule was derived — the measurements, the byte-level spelunking,
+  the comparisons against reference output — belongs in an appendix, referenced from the rule.
+  The rule itself gets one line saying *measured*, *read from the file*, or *this library's own*,
+  because that distinction is what tells a reader which numbers are safe to change.
+- **Keep the failures, out of the way.** Rejected alternatives and the pathological inputs that
+  killed them are valuable — they stop the same idea being re-proposed — but they are a separate
+  appendix, never an aside in the middle of the algorithm.
+- **Mark future work where it is relevant** with a short inline `> **Future:** …` callout, and
+  collect the full list in one section near the end. Distinguish *deliberately not implemented*
+  from *genuinely unknown*.
+- **Prefer a table or a short pseudocode block to a paragraph** when the content is a mapping or
+  a procedure. Quantify: "within 0.11 cycles", not "close enough".
+- **Number sections and reference them from the code** (`threshold.md` §5.2), which is how a
+  constant in a source file stays tied to its justification. Renumbering means updating every
+  citation in the same commit: `grep -rn '<doc>.md'`, and bare `§N` mentions in nearby prose too.
+- **A directory of standalone pieces (currently `tools/`) gets its own `README.md`**, one line per
+  file and no more. How to *use* a piece goes in its own doc beside it (`tools/zpcr.mjs` →
+  `tools/zpcr.md`): synopsis, options, requirements, and the design notes worth knowing before
+  changing it; anything below that stays in the file's header comment, not copied into the doc. The
+  root README links to such an index rather than re-listing it.
+
 ## Repository layout
 
 This is an npm-workspaces monorepo:
@@ -379,6 +410,30 @@ npm run build -w @zpcrweb/web   # web production build (typechecks first)
 npm run test:ui                 # browser assertions (needs Chrome, ~100s; not part of npm test)
 ```
 
+### Local git config
+
+`main`'s history is linear and only fast-forwards (the agent workflow in [`AGENTS.md`](./AGENTS.md)).
+Repo-local git config enforces it; it lives in `.git/config`, so re-apply it on a fresh clone:
+
+```sh
+git config --local pull.rebase false
+git config --local pull.ff only
+git config --local merge.ff only
+git config --local merge.conflictStyle zdiff3
+git config --local rerere.enabled true
+git config --local rerere.autoupdate true
+```
+
+- `merge.ff = only` is what keeps history linear: merging a branch that has fallen behind errors out
+  instead of silently creating a merge commit, so you rebase it first.
+- `pull.rebase = false` is load-bearing: `pull.rebase` outranks `pull.ff`, so without the local
+  `false` a global `pull.rebase = true` would win and `pull.ff = only` would never take effect.
+  Together they mean a `pull` can only fast-forward, never quietly rewrite local history.
+- `merge.conflictStyle = zdiff3` adds the common ancestor to conflict markers, which makes this
+  repo's doc-heavy conflicts much easier to resolve. Conflict style feeds the hashes rerere uses to
+  recognize a conflict, so changing it later invalidates everything learned in `.git/rr-cache`;
+  leave it as-is.
+
 ### Dev server ports
 
 **5173** is the user's port on argus, forwarded to their laptop over SSH (the registry for all
@@ -505,5 +560,6 @@ A screenshot can't show that the back button works, that a secret reached the ad
 hover put a curve back, or that eight rows are in the right order — and the core Vitest suite has
 no DOM.
 
-Agent-facing guidance on when and how to run these — cost control, headless flags, sample loading
-— lives in [`AGENTS.md`](./AGENTS.md).
+How to drive each — cost control, headless flags, sample loading, writing a check — is in
+[`tools/uishot.md`](./tools/uishot.md), [`tools/uitest.md`](./tools/uitest.md) and
+[`tools/harness.md`](./tools/harness.md); when an agent should reach for them, in [`AGENTS.md`](./AGENTS.md).
